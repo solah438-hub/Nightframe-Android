@@ -122,3 +122,64 @@ nav button{flex-direction:row;font-size:14px;gap:9px}nav{height:57px}
   nav i{margin:0 0 4px}
 }
 header .brand,h1,h2,h3{letter-spacing:0}
+
+/* Mobile shelves, playback actions, and launch artwork */
+.poster-item{position:relative;min-width:0}
+.scroll .poster-item{width:clamp(108px,29vw,174px)}
+.scroll .poster-item .card{width:100%}
+.overflow{position:absolute;top:5px;right:5px;z-index:1;min-width:44px;min-height:44px;border:1px solid #ffffff30;
+  padding:0;border-radius:50%;background:#0b1114dc;color:#fff;font:700 25px/1 Inter,sans-serif}
+.resume-row{gap:12px;scroll-snap-type:x proximity}
+.resume-card{position:relative;width:clamp(214px,67vw,330px);min-width:0;scroll-snap-align:start}
+.resume-card .resume-play{display:block;border:0;background:none;padding:0;text-align:left;width:100%;min-width:0}
+.resume-play b,.resume-play small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:5px}
+.resume-play b{font-size:15px}
+.resume-art{position:relative;display:block;aspect-ratio:16/9;min-height:105px;overflow:hidden;border-radius:12px;background:#17232b}
+.resume-art img{position:absolute;width:100%;height:100%;object-fit:cover;top:0;left:0}
+.resume-icon{position:absolute;bottom:12px;left:12px;display:grid;place-items:center;width:40px;height:40px;border-radius:50%;color:var(--gold);background:#090f15c9}
+.home-tools{display:flex;justify-content:flex-end;margin-bottom:8px}
+.search-check{display:flex;align-items:center;gap:9px;margin-bottom:16px;color:#dedfe0}
+.search-check input{min-height:0;width:20px;height:20px;margin:0;accent-color:var(--gold)}
+.play-dock{position:fixed;z-index:5;bottom:65px;left:0;right:0;display:flex;gap:8px;align-items:center;
+  padding:10px max(12px,calc((100vw - 680px)/2));background:#101518f7;border-top:1px solid #ffffff20;animation:dock-enter .24s ease-out}
+.play-dock-copy{flex:1;min-width:0}
+.play-dock-copy strong,.play-dock-copy small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.play-dock button{white-space:nowrap;padding-inline:10px}
+main:has(.play-dock){padding-bottom:160px}
+.page-content:has(.play-dock){animation:none}
+.page-content{animation:mobile-page-in .22s ease-out}
+@keyframes mobile-page-in{from{opacity:.52}to{opacity:1}}
+@keyframes dock-enter{from{transform:translateY(10px);opacity:.5}to{transform:translateY(0);opacity:1}}
+@media(min-width:690px),(orientation:landscape){.play-dock{bottom:57px}}
+@media(max-width:370px){.play-dock-copy{display:none}.play-dock button{flex:1}}
+body.sheet-open{overflow:hidden}
+.sheet-shade{z-index:20;position:fixed;inset:0;width:100%;height:100%;border:0;border-radius:0;background:#000b;filter:none}
+.sheet-panel{position:fixed;z-index:21;bottom:0;left:50%;transform:translateX(-50%);width:min(100%,600px);max-height:85vh;
+  overflow:auto;overscroll-behavior:contain;background:#161b20;border:1px solid #ffffff25;border-bottom:none;
+  border-radius:22px 22px 0 0;padding:12px 18px 22px;outline:0;animation:sheet-enter .23s ease-out}
+.sheet-handle{height:4px;width:36px;background:#ffffff50;border-radius:6px;margin:0 auto 12px}
+.sheet-panel .setting-heading{margin-bottom:10px}
+.sheet-panel .actions{display:flex;flex-wrap:wrap}
+.play-options{display:grid;gap:12px;margin:12px 0 16px}
+.play-options label{display:flex;gap:10px;align-items:center;justify-content:space-between}
+.play-options select{width:50%;min-height:44px}
+.shelf-setting{padding:12px 0;border-top:1px solid #ffffff21}
+.shelf-setting .actions{margin-top:6px}
+.release-list{padding-left:22px;color:#e0e2e4}
+.release-list li{margin:8px 0}
+#toast{z-index:32}
+#update-progress{width:100%;accent-color:var(--gold)}
+@keyframes sheet-enter{from{transform:translate(-50%,25px);opacity:.6}to{transform:translate(-50%,0);opacity:1}}
+#splash{position:fixed;z-index:40;inset:0;overflow:hidden;background:#081316;color:#e9be79;display:grid;align-items:end;justify-items:center;
+  pointer-events:none;transition:opacity .35s ease,visibility .35s}
+#splash:before{content:"";position:absolute;inset:0;background:linear-gradient(180deg,transparent 60%,#08131680),url('nightframe-splash.png') center 46%/cover;
+  animation:projector-light 1.4s ease-out both}
+.splash-copy{z-index:1;display:flex;align-items:center;gap:12px;margin-bottom:clamp(38px,11vh,115px);
+  font:600 clamp(32px,9vw,58px)/1 Geist,Inter,sans-serif;animation:splash-wordmark .7s .12s ease-out both}
+.splash-copy img{width:45px;height:45px;border-radius:12px}
+#splash.splash-finished{opacity:0;visibility:hidden}
+@keyframes projector-light{from{opacity:.3;transform:scale(1.05)}to{opacity:1;transform:scale(1)}}
+@keyframes splash-wordmark{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
+@media(prefers-reduced-motion:reduce){.sheet-panel,.play-dock,.page-content,#splash:before,.splash-copy{animation:none}#splash{transition:none}}
+
+[data-page="Details"] main{padding-bottom:160px}

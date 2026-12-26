@@ -4,7 +4,7 @@ const storage=new Map(),elements={},messages=[];
 const context=vm.createContext({
   console,clearTimeout,setTimeout:()=>{},clearInterval,setInterval:()=>{},
   document:{
-    querySelector:s=>elements[s]??={focus(){},querySelectorAll(){return []}},
+    querySelector:s=>elements[s]??={focus(){},querySelector(){return null},querySelectorAll(){return []},classList:{add(){},remove(){}}},
     documentElement:{dataset:{},style:{setProperty(){}}},addEventListener(){}
   },
   scrollTo(){},scrollY:0,
@@ -23,7 +23,7 @@ const context=vm.createContext({
   },play:data=>messages.push(['play',JSON.parse(data)])}
 });
 const run=code=>vm.runInContext(code,context);
-for(const name of ['guides.js','app.js'])run(fs.readFileSync(path.join(__dirname,'../src/main/assets',name),'utf8'));
+for(const name of ['guides.js','mobile.js','settings.js','app.js'])run(fs.readFileSync(path.join(__dirname,'../src/main/assets',name),'utf8'));
 async function screen(page,re){
   await run('stack=['+JSON.stringify(page)+'];render()');
   assert.match(elements.main.innerHTML,re);
@@ -43,13 +43,18 @@ async function screen(page,re){
   run("progress('local:content://sample',1234,60000)");
   assert.equal(JSON.parse(storage.get('history'))[0].position,1234);
   await screen({page:'My Nightframe'},/Continue Watching/);
+  await screen({page:'Home'},/Resume &lt;img/);
+  assert.match(elements.main.innerHTML,/0:58 left/);
+  const backup=JSON.parse(run('JSON.stringify(backupSnapshot())'));
+  assert.equal(backup.history[0].position,1234);
+  assert.doesNotMatch(JSON.stringify(backup),/credential|token/);
   run("statusInfo={tmdb:true,server:'http://example.invalid/',account:'abc'}");
   await screen({page:'Settings'},/Change key/);
   assert.doesNotMatch(elements.main.innerHTML,/id="key"/);
   assert.match(elements.nav.innerHTML,/>Jellyfin</);
   await screen({page:'Settings',editKey:true},/id="key"/);
   run("updateInfo={state:'available',version:'1.2.0',notes:'<script>sample</script>'}");
-  await screen({page:'Settings'},/Download and install/);
+  await screen({page:'Settings',group:'About & Updates'},/Download and install/);
   assert.match(elements.main.innerHTML,/&lt;script&gt;sample/);
   await screen({page:'Films'},/Top rated/);
   await screen({page:'Series'},/Japanese/);
@@ -60,4 +65,3 @@ async function screen(page,re){
   await screen({page:'Details',item:{kind:'jelly',id:'abc',title:'Sample film'}},/Download/);
   console.log('Screen tests passed');
 })().catch(e=>{console.error(e);process.exitCode=1});
-

@@ -25,7 +25,15 @@ public class PlayerActivity extends Activity {
     private ExoPlayer player;
     private PlayerView view;
     private LinearLayout bar;
-    private Button skip;
+    private Button skip,unlock;
+    private TextView feedback,nextLabel;
+    private LinearLayout nextPanel;
+    private PlayerTouch touch;
+    private NextEpisode.Suggestion next;
+    private boolean locked,nextDismissed;
+    private long nextAt,captionUntil;
+    private TrackSelectionParameters captionRestore;
+    private final Runnable hideFeedback=()->{if(feedback!=null)feedback.setVisibility(View.GONE);};
     private JSONArray markers;
     private JSONObject item;
     private Uri source,sub;
@@ -45,9 +53,21 @@ public class PlayerActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         FrameLayout root=new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
-        view=new PlayerView(this);
+        view=new PlayerView(this){
+            @Override public boolean onTouchEvent(android.view.MotionEvent event){
+                return touch!=null?touch.touch(event,getWidth(),getHeight()):super.onTouchEvent(event);
+            }
+        };
         view.setShowSubtitleButton(true); view.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING);
         root.addView(view);
+        touch=new PlayerTouch(this,main,new PlayerTouch.Actions(){
+            @Override public boolean locked(){return locked;}
+            @Override public void seek(long offset){seekBy(offset);}
+            @Override public void feedback(String message){showFeedback(message);}
+            @Override public void toggleControls(){
+                if(view.isControllerFullyVisible())view.hideController();else view.showController();
+            }
+        });
         bar=new LinearLayout(this);
         HorizontalScrollView scroll=new HorizontalScrollView(this);
         scroll.addView(bar);
@@ -55,6 +75,11 @@ public class PlayerActivity extends Activity {
         lp.topMargin=dp(25);lp.leftMargin=dp(10);
         root.addView(scroll,lp);
         button("‹  Back",v->finish());
+        button("−10 s",v->seekBy(-10000));
+        button("+10 s",v->seekBy(10000));
+        button("Lock",v->setLocked(true));
+        Button replay=button("Replay + captions",v->replayWithCaptions());
+        button("Brightness / volume",v->adjustmentDialog());
         button("Subtitles +",v->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
             .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),1));
         if(getPackageManager().hasSystemFeature("android.software.picture_in_picture"))
@@ -65,11 +90,14 @@ public class PlayerActivity extends Activity {
         FrameLayout.LayoutParams sp=new FrameLayout.LayoutParams(-2,-2,Gravity.END|Gravity.TOP);
         sp.rightMargin=dp(12);sp.topMargin=dp(80);root.addView(skip,sp);
         skip.setBackgroundColor(0xffe8bc78);skip.setTextColor(0xff142022);skip.setAllCaps(false);
-        view.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener)scroll::setVisibility);
+        view.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener)visibility->
+            scroll.setVisibility(locked?View.GONE:visibility));
+        buildOverlays(root);
         setContentView(root);
         immersive();
         try{
             item=new JSONObject(getIntent().getStringExtra("data"));
+            if(!item.optBoolean("replayCaptions",true))replay.setVisibility(View.GONE);
             Library library=new Library(this);
             DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory();
             String id=item.getString("id");
@@ -82,7 +110,7 @@ public class PlayerActivity extends Activity {
                     source=Uri.fromFile(library.file(id));break;
                 case "jelly":
                     if(!id.matches("[a-fA-F0-9-]{32,36}") || library.server().isEmpty())throw new Exception();
-                    source=Uri.parse(library.stream(id));
+                    source=Uri.parse(library.stream(id,item.optString("edition")));
                     http.setDefaultRequestProperties(Collections.singletonMap("Authorization",library.auth()));
                     worker.execute(()->{
                         try{
@@ -106,7 +134,19 @@ public class PlayerActivity extends Activity {
                         .setPositiveButton("Retry",(d,b)->player.prepare()).setNegativeButton("Close",(d,b)->finish()).show();
                 }
             });
+            TrackSelectionParameters.Builder tracks=player.getTrackSelectionParameters().buildUpon();
+            String audio=item.optString("audio"),subtitle=item.optString("subtitles");
+            if(!audio.isEmpty())tracks.setPreferredAudioLanguage(audio);
+            if("off".equals(subtitle))tracks.setTrackTypeDisabled(C.TRACK_TYPE_TEXT,true);
+            else if(!subtitle.isEmpty())tracks.setPreferredTextLanguage(subtitle);
+            player.setTrackSelectionParameters(tracks.build());
             prepare(item.optLong("position"));
+            worker.execute(()->{
+                try{
+                    NextEpisode.Suggestion suggestion=NextEpisode.find(library,item);
+                    main.post(()->{if(!isDestroyed())setNext(suggestion);});
+                }catch(Exception ignored){}
+            });
             main.post(tick);
         }catch(Exception e){Toast.makeText(this,"Cannot open this source.",Toast.LENGTH_LONG).show();finish();}
     }
@@ -127,10 +167,10 @@ public class PlayerActivity extends Activity {
         public void run(){
             if(player==null)return;
             long pos=player.getCurrentPosition(),duration=player.getDuration();
-            setResult(RESULT_OK,new Intent().putExtra("key",item.optString("key"))
-                .putExtra("position",pos).putExtra("duration",Math.max(0,duration)));
+            saveProgress(pos,duration,null);
+            if(captionRestore!=null&&pos>=captionUntil)endCaptionReplay();
             skip.setVisibility(View.GONE);
-            for(int i=0;markers!=null && i<markers.length() && !isInPictureInPictureMode();i++){
+            for(int i=0;markers!=null && i<markers.length() && !locked && !isInPictureInPictureMode();i++){
                 JSONObject m=markers.optJSONObject(i);
                 if(m==null)continue;
                 String name=m.optString("Type");
@@ -141,24 +181,186 @@ public class PlayerActivity extends Activity {
                     skip.setVisibility(View.VISIBLE);break;
                 }
             }
-            main.postDelayed(this,500);
+            updateNext(pos,duration);
+            main.postDelayed(this,250);
         }
     };
+    private void buildOverlays(FrameLayout root){
+        feedback=new TextView(this);
+        feedback.setTextColor(Color.WHITE);feedback.setTextSize(20);
+        feedback.setPadding(dp(16),dp(10),dp(16),dp(10));feedback.setBackgroundColor(0xd7142022);
+        feedback.setVisibility(View.GONE);
+        root.addView(feedback,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));
+        unlock=new Button(this);
+        unlock.setText("Unlock");unlock.setAllCaps(false);unlock.setOnClickListener(v->setLocked(false));
+        FrameLayout.LayoutParams ul=new FrameLayout.LayoutParams(-2,dp(50),Gravity.TOP|Gravity.END);
+        ul.topMargin=dp(24);ul.rightMargin=dp(12);
+        root.addView(unlock,ul);unlock.setVisibility(View.GONE);
+        nextPanel=new LinearLayout(this);nextPanel.setOrientation(LinearLayout.VERTICAL);
+        nextPanel.setPadding(dp(14),dp(10),dp(14),dp(10));nextPanel.setBackgroundColor(0xf2142022);
+        FrameLayout.LayoutParams panel=new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.END);
+        panel.bottomMargin=dp(82);panel.rightMargin=dp(10);panel.leftMargin=dp(10);
+        root.addView(nextPanel,panel);nextPanel.setVisibility(View.GONE);
+    }
+
+    private void setLocked(boolean enabled){
+        locked=enabled;touch.cancelTaps();
+        view.setUseController(!enabled);
+        ((View)bar.getParent()).setVisibility(enabled?View.GONE:View.VISIBLE);
+        unlock.setVisibility(enabled?View.VISIBLE:View.GONE);
+        if(enabled){
+            skip.setVisibility(View.GONE);nextPanel.setVisibility(View.GONE);nextAt=0;
+            showFeedback("Screen locked");
+        }else view.showController();
+    }
+
+    private void showFeedback(String message){
+        if(isInPictureInPictureMode())return;
+        feedback.setText(message);feedback.setVisibility(View.VISIBLE);
+        main.removeCallbacks(hideFeedback);main.postDelayed(hideFeedback,750);
+    }
+
+    private void seekBy(long offset){
+        if(player==null)return;
+        endCaptionReplay();
+        long target=Math.max(0,player.getCurrentPosition()+offset);
+        if(player.getDuration()>0)target=Math.min(target,player.getDuration());
+        player.seekTo(target);
+    }
+
+    private void adjustmentDialog(){
+        android.media.AudioManager audio=(android.media.AudioManager)getSystemService(AUDIO_SERVICE);
+        LinearLayout sliders=new LinearLayout(this);sliders.setOrientation(LinearLayout.VERTICAL);
+        sliders.setPadding(dp(20),dp(10),dp(20),dp(10));
+        float level=getWindow().getAttributes().screenBrightness;
+        if(level<0)level=android.provider.Settings.System.getInt(getContentResolver(),
+            android.provider.Settings.System.SCREEN_BRIGHTNESS,128)/255f;
+        addSlider(sliders,"Brightness",100,Math.round(level*100),value->{
+            WindowManager.LayoutParams window=getWindow().getAttributes();
+            window.screenBrightness=Math.max(.05f,value/100f);getWindow().setAttributes(window);
+        });
+        addSlider(sliders,"Volume",audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC),
+            audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC),
+            value->audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC,value,0));
+        new AlertDialog.Builder(this).setTitle("Playback controls").setView(sliders)
+            .setPositiveButton("Done",null).show();
+    }
+
+    private void addSlider(LinearLayout panel,String name,int max,int value,java.util.function.IntConsumer action){
+        TextView title=new TextView(this);title.setText(name);panel.addView(title);
+        SeekBar slider=new SeekBar(this);slider.setContentDescription(name);slider.setMax(max);slider.setProgress(value);
+        panel.addView(slider);
+        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            @Override public void onProgressChanged(SeekBar v,int progress,boolean user){if(user)action.accept(progress);}
+            @Override public void onStartTrackingTouch(SeekBar v){}
+            @Override public void onStopTrackingTouch(SeekBar v){}
+        });
+    }
+
+    private void replayWithCaptions(){
+        if(player==null||!item.optBoolean("replayCaptions",true))return;
+        endCaptionReplay();
+        long position=player.getCurrentPosition();
+        if(position<=0)return;
+        Tracks.Group available=null;
+        int index=0;
+        for(Tracks.Group group:player.getCurrentTracks().getGroups()){
+            if(group.getType()!=C.TRACK_TYPE_TEXT)continue;
+            for(int i=0;i<group.length;i++){
+                if(!group.isTrackSupported(i))continue;
+                if(available==null||group.isTrackSelected(i)){available=group;index=i;}
+            }
+        }
+        if(available!=null){
+            captionRestore=player.getTrackSelectionParameters();captionUntil=position;
+            player.setTrackSelectionParameters(captionRestore.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT,false)
+                .setOverrideForType(new TrackSelectionOverride(available.getMediaTrackGroup(),index)).build());
+        }
+        player.seekTo(Math.max(0,position-10000));player.play();
+        showFeedback(available==null?"−10 s · No captions":"−10 s · Captions on");
+    }
+
+    private void endCaptionReplay(){
+        if(captionRestore==null)return;
+        player.setTrackSelectionParameters(captionRestore);captionRestore=null;
+    }
+
+    private void setNext(NextEpisode.Suggestion suggestion){
+        next=suggestion;
+        if(next==null)return;
+        JSONObject episode=next.episode();
+        LinearLayout title=new LinearLayout(this);title.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView art=new ImageView(this);art.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        if(next.artwork()!=null)art.setImageBitmap(next.artwork());else art.setImageResource(R.drawable.nightframe);
+        title.addView(art,new LinearLayout.LayoutParams(dp(90),dp(52)));
+        LinearLayout labels=new LinearLayout(this);labels.setOrientation(LinearLayout.VERTICAL);
+        labels.setPadding(dp(10),0,0,0);
+        TextView name=new TextView(this);name.setTextColor(Color.WHITE);name.setMaxWidth(dp(185));name.setMaxLines(2);
+        name.setText("S"+episode.optInt("season")+" E"+episode.optInt("episode")+" · "+episode.optString("subtitle",episode.optString("title")));
+        nextLabel=new TextView(this);nextLabel.setTextColor(0xffe8bc78);
+        labels.addView(nextLabel);labels.addView(name);title.addView(labels);nextPanel.addView(title);
+        LinearLayout actions=new LinearLayout(this);
+        Button play=new Button(this);play.setText("Play now");play.setAllCaps(false);play.setOnClickListener(v->playNext());
+        Button cancel=new Button(this);cancel.setText("Cancel");cancel.setAllCaps(false);
+        cancel.setOnClickListener(v->{nextDismissed=true;nextAt=0;nextPanel.setVisibility(View.GONE);});
+        actions.addView(play);actions.addView(cancel);nextPanel.addView(actions);
+    }
+
+    private void updateNext(long position,long duration){
+        if(next==null||nextDismissed||locked||isInPictureInPictureMode()||!hasWindowFocus())return;
+        boolean ended=player.getPlaybackState()==Player.STATE_ENDED;
+        boolean credits=ended;
+        boolean hasCredits=false;
+        for(int i=0;markers!=null&&i<markers.length();i++){
+            JSONObject marker=markers.optJSONObject(i);
+            if(marker==null)continue;
+            String type=marker.optString("Type");
+            if("Outro".equals(type)||"Credits".equals(type)){
+                hasCredits=true;
+                if(position>=marker.optLong("StartTicks",Long.MAX_VALUE)/10000)credits=true;
+            }
+        }
+        if(!hasCredits&&duration>0&&position>=duration-8000&&position>=duration*.9)credits=true;
+        if(!credits||(!ended&&!player.getPlayWhenReady())){
+            nextPanel.setVisibility(View.GONE);nextAt=0;return;
+        }
+        nextPanel.setVisibility(View.VISIBLE);
+        if(!item.optBoolean("autoplay",true)){nextLabel.setText("Next episode");return;}
+        long now=SystemClock.uptimeMillis();
+        if(nextAt==0)nextAt=now+8000;
+        if(now>=nextAt){playNext();return;}
+        nextLabel.setText("Next episode in "+((nextAt-now+999)/1000)+" s");
+    }
+
+    private void playNext(){
+        if(next==null||isFinishing())return;
+        nextDismissed=true;
+        saveProgress(player.getCurrentPosition(),player.getDuration(),next.episode().toString());
+        finish();
+    }
+
+    private void saveProgress(long position,long duration,String nextEpisode){
+        setResult(RESULT_OK,new Intent().putExtra("key",item.optString("key")).putExtra("position",position)
+            .putExtra("duration",Math.max(0,duration)).putExtra("next",nextEpisode));
+    }
+
     private void immersive(){
         getWindow().getDecorView().setSystemUiVisibility(5894);
     }
     @Override public void onPictureInPictureModeChanged(boolean mini,Configuration c){
         super.onPictureInPictureModeChanged(mini,c);
-        view.setUseController(!mini);if(!mini)immersive();
+        view.setUseController(!mini&&!locked);
+        if(mini){nextPanel.setVisibility(View.GONE);unlock.setVisibility(View.GONE);}
+        else {unlock.setVisibility(locked?View.VISIBLE:View.GONE);immersive();}
     }
     @Override protected void onActivityResult(int req,int code,Intent data){
         super.onActivityResult(req,code,data);
-        if(code==RESULT_OK && data!=null && data.getData()!=null){
-            sub=data.getData();prepare(player.getCurrentPosition());
+        if(req==1 && player!=null && code==RESULT_OK && data!=null && data.getData()!=null){
+            endCaptionReplay();sub=data.getData();prepare(player.getCurrentPosition());
         }
     }
     @Override protected void onStop(){
-        if(player!=null){playing=player.getPlayWhenReady();player.pause();}
+        if(player!=null){playing=player.getPlayWhenReady();player.pause();nextAt=0;}
         super.onStop();
     }
     @Override protected void onStart(){super.onStart();if(playing && player!=null)player.play();}

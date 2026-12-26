@@ -1,6 +1,6 @@
 'use strict';
 const $=s=>document.querySelector(s), main=$('main'), root=document.documentElement;
-const read=(key,def)=>JSON.parse(localStorage.getItem(key)||'null')??def;
+function read(key,def){try{return JSON.parse(localStorage.getItem(key)||'null')??def}catch(e){return def}}
 function save(key,value){
   try{localStorage.setItem(key,JSON.stringify(value))}
   catch(e){toast('Storage full. Clear the cache in Settings.')}
@@ -51,13 +51,13 @@ function theme(){
 function wallChanged(){settings.wall=Date.now();theme();render()}
 const current=()=>stack[stack.length-1];
 function go(page,args={},reset=false){
-  current().y=scrollY;
+  rememberPage();
   if(reset)stack=page==='Home'?[]:[{page:'Home'}];
   stack.push({page,...args});render();
 }
-function backPage(){if(stack.length<2)return false;stack.pop();render(true);return true}
+function backPage(){if(closeSheet())return true;if(stack.length<2)return false;stack.pop();render(true);return true}
 function update(args){Object.assign(current(),args);render()}
-function rerender(){current().y=scrollY;render(true)}
+function rerender(){rememberPage();render(true)}
 const nav=[['Home','13'],['Films','08'],['Series','12'],['Jellyfin','18'],['My Nightframe','23']];
 function loading(page){
   const shelf=['Home','Films','Series','New & Popular'].includes(page);
@@ -71,13 +71,13 @@ function loading(page){
 function shell(p){
   $('header').innerHTML=(stack.length>1?`<button aria-label="Back" ${bind(backPage)}>${icon('01')}</button>`:'')+
     `<button class="brand" ${bind(()=>go('Home',{},true))}><img src="Nightframe.png" alt="">Nightframe</button><span class="space"></span>`+
-    [['Search','1f'],['Settings','20']].map(([name,i])=>`<button aria-label="${name}" class="${p.page===name?'accent':''}" ${bind(()=>p.page!==name&&go(name))}>${icon(i)}</button>`).join('');
+    [['Search','1f'],['Settings','20']].map(([name,i])=>`<button aria-label="${name}" class="${p.page===name?'accent':''}" ${bind(()=>p.page!==name&&go(name,name==='Search'?read('lastSearch',{}):{}))}>${icon(i)}</button>`).join('');
   $('nav').innerHTML=nav.filter(([name])=>name!=='Jellyfin'||statusInfo.server)
     .map(([name,i])=>btn(name==='My Nightframe'?'My List':name,()=>go(name,{},true),p.page===name?'current':'',i)).join('');
 }
 async function render(restore=false){
   const p=current(),version=++epoch;
-  clearInterval(timer);handlers.clear();theme();shell(p);
+  clearInterval(timer);closeSheet(false);handlers.clear();theme();root.dataset.page=p.page;shell(p);
   scrollTo(0,0);
   const skeleton=setTimeout(()=>{if(epoch===version)main.innerHTML=loading(p.page)},120);
   try{
@@ -97,9 +97,9 @@ async function render(restore=false){
     if(p.hero)showHero(p);
     if(p.page==='Search'){
       $('#query').onkeydown=e=>{if(e.key==='Enter')submitSearch()};
-      if(!p.query)$('#query').focus();
+      if(!p.query&&!restore)$('#query').focus();
     }
-    if(restore)scrollTo(0,p.y||0);
+    if(restore)restorePage(p);
   }catch(e){
     if(version===epoch)main.innerHTML=`<h1>${esc(p.page)}</h1><p>${esc(e.message)}</p>`+btn('Retry',()=>render(),'gold','1c')+' '+btn('Settings',()=>go('Settings'));
   }finally{clearTimeout(skeleton)}
@@ -112,10 +112,10 @@ const nameOf=t=>t.title+(t.episode!=null?' · S'+t.season+' E'+t.episode:'');
 const openTitle=t=>go('Details',{item:t});
 function card(t){
   const h=find(historyItems,t),pct=h?.done?100:h?.duration?Math.min(100,h.position*100/h.duration):0;
-  return `<button class="card" ${bind(()=>openTitle(t))}><span class="poster">${icon(t.kind==='local'?'10':'08')}${image(t.poster||t.back)}
+  return `<div class="poster-item" ${bind(()=>posterMenu(t)).replace("data-action","data-poster")}><button class="card" ${bind(()=>openTitle(t))}><span class="poster">${icon(t.kind==='local'?'10':'08')}${image(t.poster||t.back)}
     ${t.kind==='jelly'||t.kind==='download'||t.match?'<span class="badge">'+(t.kind==='download'?'Offline':'Jellyfin')+'</span>':''}
     ${pct?'<span class="track" style="width:'+pct+'%"></span>':''}</span><b>${esc(nameOf(t))}</b>
-    <small>${esc(h?.done?'Watched':t.year||t.kind)}</small></button>`;
+    <small>${esc(h?.done?'Watched':t.year||t.kind)}</small></button>${overflow(t)}</div>`;
 }
 const grid=items=>'<div class="grid">'+items.map(card).join('')+'</div>';
 function row(title,items,path){
@@ -158,21 +158,22 @@ function movie(v,type){
   return {kind:v.media_type||type,id:String(v.id),title:v.title||v.name,overview:v.overview,
     poster:v.poster_path?'art/w342'+v.poster_path:'',back:v.backdrop_path?'art/w1280'+v.backdrop_path:'',
     year:(v.release_date||v.first_air_date||'').slice(0,4),minutes:v.runtime,rating:v.vote_average,
-    genres:v.genres?.slice(0,3).map(g=>g.name).join(', '),genreIds:v.genre_ids};
+    genres:v.genres?.slice(0,3).map(g=>g.name).join(', '),genreIds:v.genre_ids,language:v.original_language};
 }
 function jelly(v){
   return {kind:'jelly',id:v.Id,title:v.SeriesName||v.Name,subtitle:v.SeriesName?v.Name:'',type:v.Type,
     overview:v.Overview,poster:'art/'+v.Id+'/Primary',back:v.BackdropImageTags?.length?'art/'+v.Id+'/Backdrop':'',
     year:v.ProductionYear,minutes:v.RunTimeTicks/600000000,rating:v.CommunityRating,genres:v.Genres?.slice(0,3).join(', '),
     season:v.ParentIndexNumber,episode:v.Type==='Episode'?v.IndexNumber:undefined,
-    tmdb:v.ProviderIds?.Tmdb,position:(v.UserData?.PlaybackPositionTicks||0)/10000};
+    tmdb:v.ProviderIds?.Tmdb,position:(v.UserData?.PlaybackPositionTicks||0)/10000,played:v.UserData?.Played,
+    seriesId:v.SeriesId,seasonId:v.SeasonId,language:v.OriginalLanguage||v.MediaStreams?.find(s=>s.Type==='Audio'&&s.IsDefault)?.Language||v.MediaStreams?.find(s=>s.Type==='Audio')?.Language};
 }
 async function catalogRows(path,page=1){
   const data=await tmdb(path+(path.includes('?')?'&':'?')+'page='+page);
   return data.results.filter(v=>v.media_type!=='person').map(v=>movie(v,path.includes('tv')?'tv':'movie'));
 }
 async function serverRows(type='Movie',page=1,query='',sort='SortName'){
-  const path='Items?recursive=true&includeItemTypes='+type+'&fields=Overview,Genres,ProviderIds&limit=48&startIndex='+(page-1)*48+
+  const path='Items?recursive=true&includeItemTypes='+type+'&fields=Overview,Genres,ProviderIds,MediaStreams&limit=48&startIndex='+(page-1)*48+
     '&sortBy='+sort+(sort==='DateCreated'?'&sortOrder=Descending':'')+'&searchTerm='+encodeURIComponent(query);
   return (await jf(path)).Items.map(jelly);
 }
@@ -203,28 +204,36 @@ function guide(name){
 function tabs(labels,active,select){
   return '<div class="scroll tabs">'+labels.map(x=>btn(x,()=>select(x),x===active?'active':'')).join('')+'</div>';
 }
-const continuing=()=>row('Continue Watching',historyItems.filter(t=>!t.done));
+const continuing=continueShelf;
+async function homeContent(p,html){
+  const layout=homeLayout().filter(s=>!s.hidden).sort((a,b)=>Number(b.pinned)-Number(a.pinned));
+  const results=await Promise.all(layout.map(async s=>{
+    const [id,title,path]=homeShelves.find(row=>row[0]===s.id);
+    if(id==='continue')return {id,markup:continuing()};
+    if(id==='saved')return {id,markup:row(title,downloads)};
+    const items=await (id==='recent'?(statusInfo.server?serverRows('Movie,Series',1,'','DateCreated'):[]):(statusInfo.tmdb?catalogRows(path):[]));
+    return {id,items,title,path};
+  }).map(promise=>promise.catch(()=>null)));
+  const rows=results.filter(Boolean);
+  p.hero=rows.flatMap(s=>s.items||[]).filter(t=>t.back).slice(0,6);
+  if(!p.hero.length)p.hero=[welcome];
+  return html+'<div class="home-tools">'+btn('Edit shelves',editShelves,'link','20')+'</div><div class="hero" id="hero"></div>'+
+    rows.map(s=>s.markup??row(s.title,s.items,s.path)).join('')+
+    '<section><h2>Personal media</h2>'+local()+(statusInfo.server?'':servers())+(statusInfo.tmdb?'':connect())+'</section>'+guidesMenu();
+}
 async function home(p){
   const page=p.page,type=page==='Series'?'tv':'movie',home=page==='Home';
   let html=tabs(['Home','Films','Series','New & Popular'],page,x=>go(x,{},true));
-  if(!statusInfo.tmdb){
-    if(!home)return html+'<h1>'+page+'</h1>'+connect()+guidesMenu();
-    let recent=[];
-    if(statusInfo.server)try{recent=await serverRows('Movie',1,'','DateCreated')}catch(e){toast(e.message)}
-    const featured=recent.filter(x=>x.back).slice(0,6);
-    p.hero=featured.length?featured:[welcome];
-    return html+'<div class="hero" id="hero"></div>'+continuing()+row('Recently added',recent)+
-      '<section class="heading"><h2>Personal media</h2></section>'+local()+(statusInfo.server?'':servers())+connect()+guidesMenu();
-  }
-  const rows=home?[['Trending this week','trending/all/week'],['Popular films','movie/popular'],['Popular series','tv/popular'],['Top Rated Masterpieces','movie/top_rated']]:
-    page==='New & Popular'?[['New in cinemas','movie/now_playing'],['On the air','tv/on_the_air'],['Coming soon','movie/upcoming'],['Trending today','trending/all/day']]:
+  if(home)return homeContent(p,html);
+  if(!statusInfo.tmdb)return html+'<h1>'+page+'</h1>'+connect()+guidesMenu();
+  const rows=page==='New & Popular'?[['New in cinemas','movie/now_playing'],['On the air','tv/on_the_air'],['Coming soon','movie/upcoming'],['Trending today','trending/all/day']]:
     [['Popular '+page.toLowerCase(),type+'/popular'],['Top rated',type+'/top_rated'],
     ...[['Action',type==='tv'?10759:28],['Sci-Fi',type==='tv'?10765:878],['Crime',80],['Drama',18],['Animation',16]].map(([n,id])=>[n,'discover/'+type+'?with_genres='+id]),
     ...[['Korean','ko'],['Japanese','ja'],['Chinese','zh']].map(([n,id])=>[n,'discover/'+type+'?with_original_language='+id])];
   const data=await Promise.all(rows.map(async ([title,path])=>[title,await catalogRows(path).catch(()=>[]),path]));
   p.hero=data.flatMap(r=>r[1]).filter(t=>t.back).slice(0,6);
   if(!data.some(r=>r[1].length))throw Error('No titles available. Check TMDB and your network.');
-  return html+(p.hero.length?'<div class="hero" id="hero"></div>':'')+(home?continuing():'')+data.map(r=>row(...r)).join('')+(home?guidesMenu():'');
+  return html+(p.hero.length?'<div class="hero" id="hero"></div>':'')+data.map(r=>row(...r)).join('');
 }
 async function jellyPage(p){
   if(!statusInfo.server)return '<h1>Jellyfin</h1>'+servers();
@@ -234,34 +243,45 @@ async function jellyPage(p){
     tabs(['Movies','Series','Recently added'],filter,x=>update({filter:x,index:1}))+
     (items.length?grid(items):'<p>No titles here.</p>')+pager(p,items.length,48);
 }
-function submitSearch(){
-  update({query:$('#query').value.trim(),type:$('#type').value,year:$('#year').value,score:+$('#score').value,genre:+$('#genre').value,index:1});
+function searchFields(){
+  return {query:$('#query').value.trim(),type:$('#type').value,year:$('#year').value.trim(),score:+$('#score').value,genre:+$('#genre').value,language:$('#language').value,unwatched:$('#unwatched').checked};
+}
+function submitSearch(source=current().source||'All'){
+  const fields={...searchFields(),source,index:1};save('lastSearch',fields);update(fields);
 }
 function select(id,values,selected){
   return `<select id="${id}" aria-label="${id}">${values.map(([v,l])=>`<option value="${esc(v)}" ${String(v)===String(selected)?'selected':''}>${esc(l)}</option>`).join('')}</select>`;
 }
 async function searchPage(p){
-  const kind=p.type||'multi',q=p.query||'',index=p.index||1;
-  let html=`<h1>${p.server?'Search Jellyfin':'Search'}</h1><div class="row"><input aria-label="Search" type="search" id="query" placeholder="Films and series" value="${esc(q)}">${btn('Go',submitSearch,'gold','1f')}</div>`+
+  const kind=p.type||'multi',q=p.query||'',index=p.index||1,source=p.server?'Jellyfin':p.source||'All';
+  let html=`<h1>${p.server?'Search Jellyfin':'Search'}</h1><div class="row"><input aria-label="Search" type="search" id="query" placeholder="Films and series" value="${esc(q)}">${btn('Go',()=>submitSearch(),'gold','1f')}</div>`+
+    tabs(p.server?['Jellyfin']:['All',...(statusInfo.server?['Jellyfin']:[]),'Downloaded'],source,submitSearch)+
     '<div class="scroll tabs">'+select('type',[['multi','All formats'],['movie','Films'],['tv','Series']],kind)+
     select('genre',[[0,'Genre'],[18,'Drama'],[80,'Crime'],[35,'Comedy'],[16,'Animation'],[99,'Documentary'],[28,'Action'],[878,'Sci-Fi']],p.genre)+
-    select('score',[[0,'Rating'],[6,'6+'],[7,'7+'],[8,'8+']],p.score)+
-    `<input style="width:92px;margin:0" inputmode="numeric" id="year" placeholder="Year" maxlength="4" value="${esc(p.year)}"></div>`;
-  if(!q)return html+(!statusInfo.tmdb&&!p.server?connect():'')+guidesMenu();
-  const fromServer=statusInfo.server&&(settings.global||p.server);
+    select('score',[[0,'Rating'],[6,'6+'],[7,'7+'],[8,'8+']],p.score)+select('language',[['','Any language'],...audioLanguages.slice(1)],p.language)+
+    `<input style="width:92px;margin:0" inputmode="numeric" id="year" placeholder="Year" maxlength="4" value="${esc(p.year)}"></div><label class="search-check"><input type="checkbox" id="unwatched" ${p.unwatched?'checked':''}> Unwatched only</label>`;
+  if(!q&&source==='All')return html+(!statusInfo.tmdb&&!p.server?connect():'')+guidesMenu();
+  const fromServer=statusInfo.server&&(source==='Jellyfin'||source==='All'&&settings.global);
   const [catalog,server]=await Promise.all([
-    statusInfo.tmdb&&!p.server?catalogRows('search/'+kind+'?query='+encodeURIComponent(q),index).catch(e=>{toast(e.message);return []}):[],
+    statusInfo.tmdb&&source==='All'?catalogRows('search/'+kind+'?query='+encodeURIComponent(q),index).catch(e=>{toast(e.message);return []}):[],
     fromServer?serverRows(kind==='movie'?'Movie':kind==='tv'?'Series':'Movie,Series',index,q).catch(e=>{toast(e.message);return []}):[]
   ]);
-  const merged=[...catalog];
+  const offline=downloads.filter(t=>!q||[t.title,t.subtitle].some(text=>text?.toLocaleLowerCase().includes(q.toLocaleLowerCase())));
+  const merged=source==='Downloaded'?offline:[...catalog];
   for(const t of server){
     const match=catalog.find(x=>x.id===t.tmdb&&x.kind===(t.type==='Series'?'tv':'movie'));
     if(match)match.match=t;else merged.push(t);
   }
-  const matches=merged.filter(t=>(!p.year||String(t.year)===p.year)&&(!p.score||t.rating>=p.score)&&(!p.genre||
+  if(source==='All')for(const copy of offline)if(!merged.some(t=>t.id===copy.id||t.match?.id===copy.id||t.id===copy.tmdb&&online(t)))merged.push(copy);
+  const languageAliases={eng:'en',div:'dv',hin:'hi',tam:'ta',mal:'ml',kor:'ko',jpn:'ja',chi:'zh',zho:'zh',spa:'es',fra:'fr',fre:'fr'};
+  const matches=merged.filter(t=>{
+    const lang=t.language||t.match?.language||'';
+    const tv=t.kind==='tv'||['Series','Episode'].includes(t.type);
+    return (kind==='multi'||(kind==='tv')===tv)&&(!p.unwatched||!watched(t))&&(!p.language||(languageAliases[lang]||lang.split('-')[0])===p.language)&&(!p.year||String(t.year)===p.year)&&(!p.score||t.rating>=p.score)&&(!p.genre||
     t.genreIds?.includes(p.genre)||t.genreIds?.includes(({28:10759,878:10765})[p.genre])||
-    t.genres?.includes(genreNames[p.genre])));
-  if(/^(marvel|dc|mcu|dceu)$/i.test(q))html+=guidesMenu();
+    t.genres?.includes(genreNames[p.genre]));
+  });
+  if(source==='All'&&/^(marvel|dc|mcu|dceu)$/i.test(q))html+=guidesMenu();
   return html+(matches.length?grid(matches):'<p>No matches on this page. Check your filters and sources.</p>')+
     pager(p,Math.max(catalog.length,server.length>=48?20:0),20);
 }
@@ -278,23 +298,31 @@ function track(t){
   historyItems=[t,...historyItems.filter(x=>key(x)!==key(t))].slice(0,150);
   save('history',historyItems);
 }
-function progress(k,position,duration){
+function progress(k,position,duration,next){
   const t=historyItems.find(x=>key(x)===k);if(!t)return;
-  track({...t,position,duration,done:duration>0&&position>=duration*.95});rerender();
+  track({...t,position,duration,done:Boolean(next)||duration>0&&position>=duration*.95});
+  if(next)finishedNext(next);else rerender();
 }
 function localFile(id,title){openTitle({kind:'local',id,title})}
 const providers=['Vidora','VidSrc','VidRift','Videasy (WS)','VidAPI'];
 const online=t=>t.kind==='tv'||t.kind==='movie';
 function play(t,position=0){
+  if(t.kind==='jelly'&&!statusInfo.server){const copy=downloaded(t);if(copy)return play(copy,position);toast('Connect Jellyfin to play this title.');return}
+  const options=settings.playOptions?.[key(t)]||{};
   const item={...t,key:key(t),position,done:false};
-  if(online(t)){
-    item.provider=+$('#provider').value;
-    settings.sources={...settings.sources,[t.kind+t.id]:item.provider};save('settings',settings);
+  if(online(t))item.provider=options.provider??settings.sources?.[t.kind+t.id]??settings.provider;
+  else delete item.provider;
+  if(settings.hiddenResumes?.[playbackKey(t)]){
+    delete settings.hiddenResumes[playbackKey(t)];save('settings',settings);
   }
-  track(item);Device.play(JSON.stringify(item));rerender();
+  track(item);
+  Device.play(JSON.stringify({...item,edition:options.edition,audio:options.audio,subtitles:options.subtitles,
+    autoplay:settings.autoplay?.[seriesKey(t)]!==false,replayCaptions:replayEnabled(t),
+    nextOffline:t.kind==='download'&&t.seriesId?downloads.filter(x=>x.seriesId===t.seriesId&&(+x.season>+t.season||x.season===t.season&&+x.episode>+t.episode))
+      .sort((a,b)=>a.season-b.season||a.episode-b.episode)[0]:undefined}));
 }
 async function download(t){
-  if(running.has(t.id))return;
+  if(running.has(t.id)||downloaded(t))return;
   running.add(t.id);toast('Downloading. Keep Nightframe open until it finishes.');
   try{
     await call('download',{id:t.id});
@@ -312,12 +340,8 @@ function forget(t){historyItems=historyItems.filter(x=>key(x)!==key(t));save('hi
 function actions(t,series,trailer,p){
   const saved=find(list,t),h=find(historyItems,t),position=h?.done?0:Math.floor(h?.position??t.position??0);
   let html='<div class="actions">';
-  if(!series){
-    if(online(t))html+=select('provider',providers.map((name,i)=>[i,name]),settings.sources?.[t.kind+t.id]??settings.provider);
-    const elapsed=Math.floor(position/60000)+':'+String(Math.floor(position/1000)%60).padStart(2,'0');
-    html+=btn(online(t)?'Stream':position?'Resume · '+elapsed:'Play',()=>play(t,position),'gold','1a');
-    if(position&&!online(t))html+=btn('Start over',()=>play(t),'','1e');
-  }
+  if(!series&&position&&!online(t))html+=btn('Start over',()=>play(playbackTarget(t),0),'','1e');
+  if(series)html+=episodeAuto(t);
   if(t.match)html+=btn('Jellyfin',()=>openTitle(t.match),'','18');
   html+=btn(saved?'In My List':'My List',()=>toggle(t),saved?'active':'',saved?'03':'1b');
   if(trailer)html+=btn('Trailer',()=>Device.trailer(trailer),'','0c');
@@ -359,7 +383,7 @@ async function details(p){
     const chosen=p.season??seasons.find(s=>s[0]!==0)?.[0]??seasons[0][0];
     p.season=chosen;
     if(t.kind==='jelly'){
-      episodes=(await jf('Shows/'+t.id+'/Episodes?seasonId='+chosen+'&isMissing=false&fields=Overview')).Items.map(v=>({...jelly(v),poster:t.poster,back:t.back}));
+      episodes=(await jf('Shows/'+t.id+'/Episodes?seasonId='+chosen+'&isMissing=false&fields=Overview')).Items.map(v=>({...jelly(v),seriesId:v.SeriesId||t.id,seasonId:chosen,poster:t.poster,back:t.back}));
     }else{
       episodes=(await tmdb('tv/'+t.id+'/season/'+chosen)).episodes.map(e=>({...t,season:chosen,episode:e.episode_number,
         subtitle:e.name,overview:e.overview,minutes:e.runtime,back:e.still_path?'art/w780'+e.still_path:t.back,match:undefined}));
@@ -377,7 +401,7 @@ async function details(p){
       `<button class="episode" ${bind(()=>openTitle(e))}>${icon(find(historyItems,e)?.done?'03':'1a')}<span>${esc(e.episode+'. '+(e.subtitle||e.title))}<small class="clamp">${esc(e.overview)}</small></span></button>`).join('');
     html+='</section>';
   }
-  return html+row('In this collection',parts)+row('More like this',similar);
+  return html+row('In this collection',parts)+row('More like this',similar)+stickyPlayback(t,series?(episodes.find(e=>resumeAt(e)>0)||episodes.find(e=>!watched(e))||episodes[0]):undefined);
 }
 const themes=['Nightframe Gold','Midnight Blue','Oxblood'];
 async function connectAccount(op,input){
@@ -388,6 +412,7 @@ async function connectAccount(op,input){
     historyItems=stripServer(historyItems);
     list=stripServer(list);
     save('list',list);save('history',historyItems);
+    if(read('lastSearch',{}).source==='Jellyfin')save('lastSearch',{});
     stack=[{page:'Home'},{page:'Settings'}];
   }
   toast(op==='logout'?'Signed out':'Settings saved');
@@ -406,7 +431,7 @@ function tmdbSettings(connected){
     },'gold','03')}${connected?btn('Cancel',()=>update({editKey:false})):''}</div>`;
   return `<div class="panel"><div class="setting-heading"><h2>TMDB</h2><span class="connection ${connected?'connected':''}"><span></span>${state}</span></div>
     ${connected&&!editing?'<p>Catalog discovery and search are enabled.</p><div class="actions">'+
-      btn('Change key',()=>update({editKey:true}),'','20')+btn('Disconnect',()=>connectAccount('key',{key:''}),'link')+'</div>':form}
+      btn('Test connection',()=>testConnection('tmdb'),'','1c')+btn('Change key',()=>update({editKey:true}),'','20')+btn('Disconnect',()=>connectAccount('key',{key:''}),'link')+'</div>':form}
     <p class="muted">This product uses the TMDB API but is not endorsed or certified by TMDB.</p></div>`;
 }
 async function checkUpdates(manual=false){
@@ -414,45 +439,16 @@ async function checkUpdates(manual=false){
     updateInfo=await call('updateCheck');
     save('lastUpdateCheck',Date.now());
     if(updateInfo.state==='available'&&!manual)toast('Nightframe '+updateInfo.version+' is available in Settings.');
-    if(manual&&current().page==='Settings')rerender();
+    if(current().page==='Settings'&&current().group==='About & Updates')rerender();
   }catch(error){
     if(manual)toast(error.message);
   }
 }
-function updateSettings(){
-  const available=updateInfo?.state==='available';
-  return `<div class="panel"><div class="setting-heading"><h2>App updates</h2><span class="connection">v${esc(appVersion)}</span></div>
-    <p>${available?'Version '+esc(updateInfo.version)+' is ready to download.':updateInfo?.state==='current'?'You’re up to date.':updateInfo?.state==='none'?'No release is published on GitHub yet.':'Get Nightframe updates from GitHub.'}</p>
-    ${available&&updateInfo.notes?'<p class="release-notes">'+esc(updateInfo.notes)+'</p>':''}
-    <div class="actions">${available?btn('Download and install',async()=>{toast('Downloading update. Keep Nightframe open.');await call('updateInstall')},'gold','0a'):''}
-      ${btn('Check for updates',()=>checkUpdates(true),'','1c')}</div></div>`;
-}
-function preferences(){
-  const s=statusInfo;
-  return `<h1>Settings</h1>${updateSettings()}${tmdbSettings(s.tmdb)}<div class="panel">
-    <h2>Jellyfin</h2>
-    ${s.server?'<p>'+esc(s.user)+' · '+esc(s.server)+'</p>'+btn('Sign out',()=>connectAccount('logout',{})):
-    `<p>Use the server address reachable from your phone. Only use HTTP on a trusted private network.</p>
-    <label>Server URL<input type="url" autocomplete="off" id="server" placeholder="http://192.168.1.50:8096"></label>
-    <label>Username<input id="user" autocomplete="username" autocapitalize="none"></label>
-    <label>Password<input type="password" id="password" autocomplete="current-password"></label>
-    ${btn('Sign in',()=>{
-      const url=$('#server').value.trim(),user=$('#user').value.trim(),password=$('#password').value;
-      if(!url||!user)return toast('Enter your server URL and username.');
-      return connectAccount('login',{url,user,password});
-    },'gold','18')}`}
-    </div>
-    <section><h2>Appearance</h2><p>Theme</p>${tabs(themes,themes[settings.theme],name=>{settings.theme=themes.indexOf(name);rerender()})}
-    <div class="actions">${btn('Background',()=>Device.pick(true),'','17')}${settings.wall?btn('Restore texture',async()=>{await call('wall');delete settings.wall;rerender()}):''}</div></section>
-    <section><h2>Browsing and playback</h2>
-    ${[['rotate','Rotate featured titles'],['global','Include Jellyfin in search']].map(([k,label])=>tile(settings[k]?'03':'16',label,settings[k]?'On':'Off',()=>{settings[k]=!settings[k];rerender()})).join('')}
-    <p>Default web player</p>${tabs(providers,providers[settings.provider],name=>{settings.provider=providers.indexOf(name);rerender()})}
-    <p class="muted">Third-party web players use their own controls and may be unavailable. Use only sources you have permission to watch.</p>
-    ${btn('Clear artwork and catalog cache',async()=>{await call('clear');cache.clear();localStorage.removeItem('catalog');toast('Cache cleared')},'','1c')}
-    </section>`;
-}
-call('status').then(s=>{
-  statusInfo=s;appVersion=s.version||'';render();
+call('status').then(async s=>{
+  statusInfo=s;appVersion=s.version||'';
+  const firstRender=render();
+  setTimeout(()=>{$('#splash')?.classList.add('splash-finished')},850);
+  await firstRender;
+  showWhatsNew();
   if(Date.now()-read('lastUpdateCheck',0)>86400000)checkUpdates();
-}).catch(e=>{main.textContent=e.message});
-
+}).catch(e=>{$('#splash')?.classList.add('splash-finished');main.textContent=e.message});

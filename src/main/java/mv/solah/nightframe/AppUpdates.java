@@ -69,14 +69,14 @@ final class AppUpdates {
                     && size > 0 && size <= MAX_APK && digest.matches("sha256:[a-fA-F0-9]{64}")) {
                     available = new Release(tag, URI.create(url), size, digest.substring(7));
                     return result.put("state", "available").put("version", tag.substring(1))
-                        .put("notes", release.optString("body").substring(0, Math.min(1800, release.optString("body").length())));
+                        .put("size", size).put("notes", release.optString("body").substring(0, Math.min(1800, release.optString("body").length())));
                 }
             }
             throw new IOException("This GitHub release is missing its verified Android APK.");
         } finally { connection.disconnect(); }
     }
 
-    synchronized File download() throws Exception {
+    synchronized File download(Progress progress) throws Exception {
         Release release = available;
         if (release == null) throw new IOException("Check for updates first.");
         File directory = new File(context.getCacheDir(), "updates");
@@ -86,7 +86,7 @@ final class AppUpdates {
         try {
             HttpURLConnection connection = downloadConnection(release.url);
             try (InputStream in = connection.getInputStream(); FileOutputStream out = new FileOutputStream(partial)) {
-                transfer(in, out, release.size);
+                transfer(in, out, release.size, progress);
             } finally { connection.disconnect(); }
             if (partial.length() != release.size || !digest(partial).equalsIgnoreCase(release.sha256))
                 throw new IOException("The downloaded APK failed its integrity check.");
@@ -142,13 +142,25 @@ final class AppUpdates {
         throw new IOException("Could not download the APK from GitHub.");
     }
 
-    private static void transfer(InputStream in, OutputStream out, long remaining) throws IOException {
+    interface Progress { void report(long bytes, long total); }
+
+    private static void transfer(InputStream in, OutputStream out, long total) throws IOException {
+        transfer(in, out, total, null);
+    }
+
+    private static void transfer(InputStream in, OutputStream out, long total, Progress progress) throws IOException {
+        long remaining = total;
+        long lastReport = 0;
         byte[] buffer = new byte[32768];
         for (int count; (count = in.read(buffer)) != -1;) {
             remaining -= count;
             if (remaining < 0 || Thread.currentThread().isInterrupted())
                 throw new IOException("Download interrupted or exceeded the expected size.");
             out.write(buffer, 0, count);
+            if (progress != null && (remaining == 0 || total - remaining - lastReport >= 131072)) {
+                lastReport = total - remaining;
+                progress.report(lastReport, total);
+            }
         }
     }
 

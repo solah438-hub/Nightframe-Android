@@ -21,6 +21,8 @@
 | --- | --- | --- |
 | Browse rotating features, poster shelves, TMDB films and series, and Marvel and DC release guides. | Play local files and Jellyfin videos, add SRT or WebVTT subtitles, and use picture-in-picture on supported devices. | Save titles to My List, resume native playback, browse Watch History, and keep Jellyfin downloads for offline use. |
 
+Backdrops and progress bars in Continue Watching let you resume with a tap. Edit Home shelves to pin, hide, or reorder them. Playback options are available beside the Play button. The native player supports touch seeking, a screen lock, brightness and volume gestures, and caption replay. Jellyfin episodes and downloaded series can offer the next episode when available.
+
 Nightframe includes Gold, Midnight Blue and Oxblood themes, plus custom backgrounds. Jellyfin appears in the bottom navigation after sign-in. Search can include titles from your server alongside TMDB results.
 
 ## Install
@@ -34,7 +36,9 @@ If you installed the original debug test APK, export any media you need before s
 
 ## Update
 
-Nightframe checks the mobile GitHub repository on launch, at most once a day after a successful check. Open **Settings → App updates → Check for updates** to check immediately. When an update is available, select **Download and install**. Android asks for confirmation and may ask you to allow installs from Nightframe. Keep the app open during the download.
+Nightframe checks the mobile GitHub repository on launch, at most once a day after a successful check. Open **Settings → About & Updates → Check for updates** to check immediately. When an update is available, select **Download and install**. Android asks for confirmation and may ask you to allow installs from Nightframe. Keep the app open to see download progress and verify the update.
+
+Use **Settings → About & Updates → Backup and restore** to move lists, viewing history, and preferences to another phone. A backup contains no credentials or downloaded video files.
 
 The app checks the GitHub asset digest, package ID, version and signing certificate before handing the APK to Android's installer.
 

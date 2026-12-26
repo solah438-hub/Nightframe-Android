@@ -21,11 +21,13 @@ public class MainActivity extends Activity {
     private Library library;
     private AppUpdates updates;
     private File pendingUpdate;
+    private String pendingBackup;
     private WebView web;
     private final Handler main=new Handler(Looper.getMainLooper());
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        if(state!=null)pendingBackup=state.getString("backup");
         library=new Library(this);
         try { updates=new AppUpdates(this); }
         catch (android.content.pm.PackageManager.NameNotFoundException error) { throw new IllegalStateException(error); }
@@ -118,7 +120,28 @@ public class MainActivity extends Activity {
         pool.shutdownNow();downloads.shutdownNow();web.destroy();super.onDestroy();
     }
 
+    @Override protected void onSaveInstanceState(Bundle state){
+        super.onSaveInstanceState(state);
+        if(pendingBackup!=null)state.putString("backup",pendingBackup);
+    }
+
     private class Bridge {
+        @JavascriptInterface public void share(String title){
+            main.post(()->startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND)
+                .setType("text/plain").putExtra(Intent.EXTRA_TEXT,title),"Share title")));
+        }
+        @JavascriptInterface public void backup(boolean export,String json){
+            main.post(()->{
+                if(export&&json.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>1500000){
+                    message("Backup is too large.");return;
+                }
+                pendingBackup=export?json:null;
+                Intent picker=new Intent(export?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE).setType(export?"application/json":"*/*");
+                if(export)picker.putExtra(Intent.EXTRA_TITLE,"Nightframe-backup.json");
+                startActivityForResult(picker,export?5:6);
+            });
+        }
         @JavascriptInterface public void call(int id,String op,String data) {
             (op.equals("download")||op.startsWith("update")?downloads:pool).execute(()->{
                 try{
@@ -127,7 +150,7 @@ public class MainActivity extends Activity {
                         case "status": result=library.status().put("version",updates.version());break;
                         case "updateCheck": result=updates.check();break;
                         case "updateInstall":
-                            File apk=updates.download();
+                            File apk=updates.download((bytes,total)->js("updateProgress("+bytes+","+total+")"));
                             main.post(()->installUpdate(apk));
                             break;
                         case "download": library.download(input.getString("id"));break;
@@ -143,7 +166,7 @@ public class MainActivity extends Activity {
                     }
                     js("reply("+id+",null,"+result+")");
                 }catch(Exception e){
-                    String error=e.getClass()==IOException.class?e.getMessage():"Check the server address, network and credentials.";
+                    String error=e instanceof IOException&&e.getMessage()!=null?e.getMessage():"Check the server address, network and credentials.";
                     js("reply("+id+","+JSONObject.quote(error)+",null)");
                 }
             });
@@ -187,6 +210,28 @@ public class MainActivity extends Activity {
         } catch (ActivityNotFoundException error) { message("Android could not open the package installer."); }
     }
 
+    private void backupFile(int request,Uri uri,String export){
+        if(!"content".equals(uri.getScheme()))return;
+        pool.execute(()->{
+            try{
+                if(request==5){
+                    if(export==null)throw new IOException();
+                    try(OutputStream out=getContentResolver().openOutputStream(uri,"wt")){
+                        if(out==null)throw new IOException();
+                        out.write(export.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    }
+                    message("Nightframe backup saved.");
+                }else{
+                    try(InputStream in=getContentResolver().openInputStream(uri);ByteArrayOutputStream out=new ByteArrayOutputStream()){
+                        if(in==null)throw new IOException();
+                        copy(in,out,1500000);
+                        js("backupRestored("+JSONObject.quote(out.toString("UTF-8"))+")");
+                    }
+                }
+            }catch(Exception error){message("Could not "+(request==5?"save":"read")+" the Nightframe backup.");}
+        });
+    }
+
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
         if(request==4){
@@ -195,9 +240,15 @@ public class MainActivity extends Activity {
             if(apk!=null && getPackageManager().canRequestPackageInstalls())installUpdate(apk);
             return;
         }
+        if(request==5||request==6){
+            String export=pendingBackup;pendingBackup=null;
+            if(result==RESULT_OK&&data!=null&&data.getData()!=null)backupFile(request,data.getData(),export);
+            return;
+        }
         if(result!=RESULT_OK || data==null)return;
         if(request==3){
-            js("progress("+JSONObject.quote(data.getStringExtra("key"))+","+data.getLongExtra("position",0)+","+data.getLongExtra("duration",0)+")");
+            String next=data.getStringExtra("next");
+            js("progress("+JSONObject.quote(data.getStringExtra("key"))+","+data.getLongExtra("position",0)+","+data.getLongExtra("duration",0)+","+JSONObject.quote(next)+")");
             return;
         }
         Uri uri=data.getData();

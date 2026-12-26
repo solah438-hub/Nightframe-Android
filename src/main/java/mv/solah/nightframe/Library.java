@@ -110,7 +110,11 @@ final class Library {
 
     String auth() { return client+", Token=\""+jelly.optString("token")+"\""; }
     String server(){return jelly.optString("url");}
-    String stream(String id) {return server()+"Videos/"+id+"/stream?static=true";}
+    String account(){return jelly.optString("account");}
+    String stream(String id,String edition) {
+        return server()+"Videos/"+id+"/stream?static=true"+
+            (edition.matches("[A-Za-z0-9-]{1,128}")?"&mediaSourceId="+Uri.encode(edition):"");
+    }
     HttpURLConnection get(String path) throws Exception {
         if(server().isEmpty())throw new IOException("Connect Jellyfin in Settings.");
         return open(server()+path,auth(),null);
