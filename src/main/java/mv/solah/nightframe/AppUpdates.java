@@ -1,0 +1,165 @@
+package mv.solah.nightframe;
+
+import android.content.Context;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.os.Build;
+import java.io.*;
+import java.net.HttpURLConnection;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.Arrays;
+import org.json.*;
+
+final class AppUpdates {
+    static final String REPO = "solah438-hub/Nightframe-Android";
+    private static final String ASSET = "Nightframe-Android.apk";
+    private static final long MAX_APK = 150L * 1024 * 1024;
+    private final Context context;
+    private final PackageInfo installed;
+    private final int flags;
+    private Release available;
+
+    private record Release(String tag, URI url, long size, String sha256) {}
+
+    AppUpdates(Context context) throws PackageManager.NameNotFoundException {
+        this.context = context;
+        flags = Build.VERSION.SDK_INT >= 28 ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
+        installed = context.getPackageManager().getPackageInfo(context.getPackageName(), flags);
+    }
+
+    String version() { return installed.versionName; }
+
+    // Releases use vMAJOR.MINOR.PATCH and always advance Android's versionCode.
+    static boolean newer(String tag, String installed) {
+        if (!tag.matches("v[0-9]{1,8}\\.[0-9]{1,8}\\.[0-9]{1,8}")) return false;
+        String[] release = tag.substring(1).split("\\.");
+        String[] current = installed.split("\\.");
+        for (int part = 0; part < 3; part++) {
+            int comparison = Integer.compare(Integer.parseInt(release[part]), Integer.parseInt(current[part]));
+            if (comparison != 0) return comparison > 0;
+        }
+        return false;
+    }
+
+    synchronized JSONObject check() throws Exception {
+        available = null;
+        JSONObject result = new JSONObject().put("state", "current");
+        URI endpoint = URI.create("https://api.github.com/repos/" + REPO + "/releases/latest");
+        HttpURLConnection connection = open(endpoint, true);
+        try {
+            int code = connection.getResponseCode();
+            if (code == 404) return result.put("state", "none");
+            if (code != 200) throw new IOException("GitHub release check failed (HTTP " + code + "). Try again later.");
+            JSONObject release;
+            try (InputStream in = connection.getInputStream(); ByteArrayOutputStream data = new ByteArrayOutputStream()) {
+                transfer(in, data, 1024 * 1024);
+                release = new JSONObject(data.toString(StandardCharsets.UTF_8.name()));
+            }
+            String tag = release.optString("tag_name");
+            if (release.optBoolean("draft") || release.optBoolean("prerelease") || !newer(tag, version())) return result;
+            JSONArray assets = release.getJSONArray("assets");
+            String url = "https://github.com/" + REPO + "/releases/download/" + tag + "/" + ASSET;
+            for (int i = 0; i < assets.length(); i++) {
+                JSONObject asset = assets.getJSONObject(i);
+                long size = asset.optLong("size");
+                String digest = asset.optString("digest");
+                if (ASSET.equals(asset.optString("name")) && url.equals(asset.optString("browser_download_url"))
+                    && size > 0 && size <= MAX_APK && digest.matches("sha256:[a-fA-F0-9]{64}")) {
+                    available = new Release(tag, URI.create(url), size, digest.substring(7));
+                    return result.put("state", "available").put("version", tag.substring(1))
+                        .put("notes", release.optString("body").substring(0, Math.min(1800, release.optString("body").length())));
+                }
+            }
+            throw new IOException("This GitHub release is missing its verified Android APK.");
+        } finally { connection.disconnect(); }
+    }
+
+    synchronized File download() throws Exception {
+        Release release = available;
+        if (release == null) throw new IOException("Check for updates first.");
+        File directory = new File(context.getCacheDir(), "updates");
+        if (!directory.isDirectory() && !directory.mkdirs()) throw new IOException("Could not create update storage.");
+        File apk = new File(directory, ASSET);
+        File partial = new File(directory, ASSET + ".part");
+        try {
+            HttpURLConnection connection = downloadConnection(release.url);
+            try (InputStream in = connection.getInputStream(); FileOutputStream out = new FileOutputStream(partial)) {
+                transfer(in, out, release.size);
+            } finally { connection.disconnect(); }
+            if (partial.length() != release.size || !digest(partial).equalsIgnoreCase(release.sha256))
+                throw new IOException("The downloaded APK failed its integrity check.");
+            if (!partial.renameTo(apk)) throw new IOException("Could not save the update APK.");
+            try { verifyPackage(apk); }
+            catch (Exception error) { apk.delete(); throw error; }
+            return apk;
+        } finally { partial.delete(); }
+    }
+
+    private void verifyPackage(File apk) throws IOException {
+        PackageInfo candidate = context.getPackageManager().getPackageArchiveInfo(apk.getAbsolutePath(), flags);
+        if (candidate == null || !installed.packageName.equals(candidate.packageName)
+            || versionCode(candidate) <= versionCode(installed)
+            || !available.tag.equals("v" + candidate.versionName))
+            throw new IOException("The APK does not match this app and release, or is already installed.");
+        boolean sameSigner = Build.VERSION.SDK_INT >= 28
+            ? candidate.signingInfo != null && installed.signingInfo != null
+                && Arrays.equals(candidate.signingInfo.getApkContentsSigners(), installed.signingInfo.getApkContentsSigners())
+            : Arrays.equals(candidate.signatures, installed.signatures);
+        if (!sameSigner) throw new IOException("The APK was signed with a different key. Use the official GitHub build.");
+    }
+
+    private static long versionCode(PackageInfo info) {
+        return Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode;
+    }
+
+    private static HttpURLConnection open(URI uri, boolean api) throws IOException {
+        HttpURLConnection connection = (HttpURLConnection) uri.toURL().openConnection();
+        connection.setConnectTimeout(12000);
+        connection.setReadTimeout(18000);
+        connection.setInstanceFollowRedirects(false);
+        connection.setRequestProperty("User-Agent", "Nightframe-Android");
+        if (api) connection.setRequestProperty("Accept", "application/vnd.github+json");
+        return connection;
+    }
+
+    private static HttpURLConnection downloadConnection(URI uri) throws IOException {
+        for (int attempt = 0; attempt < 5; attempt++) {
+            String host = uri.getHost();
+            if (!"https".equals(uri.getScheme()) || uri.getUserInfo() != null || uri.getPort() != -1
+                || !("github.com".equals(host) || "release-assets.githubusercontent.com".equals(host)
+                    || "objects.githubusercontent.com".equals(host)))
+                throw new IOException("GitHub sent an unexpected download address.");
+            HttpURLConnection connection = open(uri, false);
+            int status = connection.getResponseCode();
+            if (status == 200) return connection;
+            String location = connection.getHeaderField("Location");
+            connection.disconnect();
+            if (status < 300 || status >= 400 || location == null) break;
+            uri = uri.resolve(location);
+        }
+        throw new IOException("Could not download the APK from GitHub.");
+    }
+
+    private static void transfer(InputStream in, OutputStream out, long remaining) throws IOException {
+        byte[] buffer = new byte[32768];
+        for (int count; (count = in.read(buffer)) != -1;) {
+            remaining -= count;
+            if (remaining < 0 || Thread.currentThread().isInterrupted())
+                throw new IOException("Download interrupted or exceeded the expected size.");
+            out.write(buffer, 0, count);
+        }
+    }
+
+    private static String digest(File file) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        try (InputStream in = new FileInputStream(file)) {
+            byte[] buffer = new byte[32768];
+            for (int count; (count = in.read(buffer)) != -1;) digest.update(buffer, 0, count);
+        }
+        StringBuilder hex = new StringBuilder();
+        for (byte value : digest.digest()) hex.append(String.format(java.util.Locale.ROOT, "%02x", value & 255));
+        return hex.toString();
+    }
+}

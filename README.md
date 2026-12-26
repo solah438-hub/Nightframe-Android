@@ -1,0 +1,58 @@
+<p align="center">
+  <img src="Assets/Nightframe.png" width="92" alt="Nightframe icon">
+</p>
+
+<h1 align="center">Nightframe for Android</h1>
+
+<p align="center">Discover films and series, track what you watch, and play media from your phone or Jellyfin.</p>
+
+<p align="center">
+  <a href="https://github.com/solah438-hub/Nightframe-Android/releases/latest/download/Nightframe-Android.apk"><strong>Download APK</strong></a>
+  · <a href="#install">Setup guide</a>
+  · <a href="https://github.com/solah438-hub/Nightframe-Android/releases">Release notes</a>
+  · <a href="https://github.com/solah438-hub/Nightframe">Windows edition</a>
+</p>
+
+![Nightframe's Arrival artwork](Assets/Arrival.png)
+
+## Inside Nightframe
+
+| Discover | Watch | Keep track |
+| --- | --- | --- |
+| Browse rotating features, poster shelves, TMDB films and series, and Marvel and DC release guides. | Play local files and Jellyfin videos, add SRT or WebVTT subtitles, and use picture-in-picture on supported devices. | Save titles to My List, resume native playback, browse Watch History, and keep Jellyfin downloads for offline use. |
+
+Nightframe includes Gold, Midnight Blue and Oxblood themes, plus custom backgrounds. Jellyfin appears in the bottom navigation after sign-in. Search can include titles from your server alongside TMDB results.
+
+## Install
+
+1. Download the current signed APK from [GitHub Releases](https://github.com/solah438-hub/Nightframe-Android/releases/latest). Nightframe requires Android 8.0 or later.
+2. Open the APK on your phone and confirm installation. Android may ask you to allow installs from the app that opened the file.
+3. Select **Open a video** to play a local file. For Jellyfin, open **Settings → Jellyfin** and enter a server address reachable from your phone.
+4. For the TMDB catalog, open **Settings → TMDB** and verify your own [TMDB API key or read access token](https://www.themoviedb.org/settings/api).
+
+If you installed the original debug test APK, export any media you need before switching. Android requires uninstalling that build before installing the GitHub edition. Uninstalling clears local settings, lists, history and private downloads.
+
+## Update
+
+Nightframe checks the mobile GitHub repository on launch, at most once a day after a successful check. Open **Settings → App updates → Check for updates** to check immediately. When an update is available, select **Download and install**. Android asks for confirmation and may ask you to allow installs from Nightframe. Keep the app open during the download.
+
+The app checks the GitHub asset digest, package ID, version and signing certificate before handing the APK to Android's installer.
+
+## Build and release
+
+Use JDK 21, Android SDK platform 36 and Android Build Tools 36.0.0. On Windows, set `JAVA_HOME` and `ANDROID_HOME`, then run these commands from the repository root.
+
+```powershell
+.\gradlew.bat assembleDebug lintDebug
+node .\tests\screens.cjs
+```
+
+Release builds use the `nightframe` signing alias. Supply `NIGHTFRAME_KEYSTORE` and `NIGHTFRAME_STORE_PASSWORD` through your private signing environment, then run `.\gradlew.bat assembleRelease`. Back up the signing key and password securely and reuse the same key for future releases.
+
+Increase `versionCode` and `versionName` in `build.gradle` for each release. Publish a regular GitHub release tagged `vMAJOR.MINOR.PATCH`, matching the APK version name, and upload the signed APK as `Nightframe-Android.apk`.
+
+## Playback compatibility
+
+Jellyfin uses direct play, so format support depends on the device. Skip Intro and Skip Credits appear when the server supplies markers. Web players have their own controls and availability. Use only sources you have permission to watch.
+
+This product uses the TMDB API but is not endorsed or certified by TMDB.
