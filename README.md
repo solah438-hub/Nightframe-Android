@@ -34,9 +34,15 @@ Nightframe includes Gold, Midnight Blue and Oxblood themes, plus custom backgrou
 
 If you installed the original debug test APK, export any media you need before switching. Android requires uninstalling that build before installing the GitHub edition. Uninstalling clears local settings, lists, history and private downloads.
 
+## Home and catalog
+
+Open **Settings → Home screen** to edit shelves or enable personal media shortcuts. Swipe featured titles and press and hold a poster for quick actions. The episode layout applies to all series.
+
+Nightframe prepares the initial TMDB shelves on first launch with a connected account. Catalog responses and artwork are stored for five days. Use **Settings → About & Updates → Clear cache** to refresh manually.
+
 ## Update
 
-Nightframe checks the mobile GitHub repository on launch, at most once a day after a successful check. Open **Settings → About & Updates → Check for updates** to check immediately. When an update is available, select **Download and install**. Android asks for confirmation and may ask you to allow installs from Nightframe. Keep the app open to see download progress and verify the update.
+Nightframe checks the mobile GitHub repository on launch, at most once a day after a successful check. Open **Settings → About & Updates → Check for updates** to check immediately. Select **Download update** to start a background transfer. After verification, select **Install update** and confirm in Android. You can return through the notification when notifications are enabled.
 
 Use **Settings → About & Updates → Backup and restore** to move lists, viewing history, and preferences to another phone. A backup contains no credentials or downloaded video files.
 

@@ -112,10 +112,10 @@ const nameOf=t=>t.title+(t.episode!=null?' · S'+t.season+' E'+t.episode:'');
 const openTitle=t=>go('Details',{item:t});
 function card(t){
   const h=find(historyItems,t),pct=h?.done?100:h?.duration?Math.min(100,h.position*100/h.duration):0;
-  return `<div class="poster-item" ${bind(()=>posterMenu(t)).replace("data-action","data-poster")}><button class="card" ${bind(()=>openTitle(t))}><span class="poster">${icon(t.kind==='local'?'10':'08')}${image(t.poster||t.back)}
+  return `<div class="poster-item" ${bind(()=>posterMenu(t)).replace("data-action","data-poster")}><button class="card" aria-description="Press and hold for options" ${bind(()=>openTitle(t))}><span class="poster">${icon(t.kind==='local'?'10':'08')}${image(t.poster||t.back)}
     ${t.kind==='jelly'||t.kind==='download'||t.match?'<span class="badge">'+(t.kind==='download'?'Offline':'Jellyfin')+'</span>':''}
     ${pct?'<span class="track" style="width:'+pct+'%"></span>':''}</span><b>${esc(nameOf(t))}</b>
-    <small>${esc(h?.done?'Watched':t.year||t.kind)}</small></button>${overflow(t)}</div>`;
+    <small>${esc(h?.done?'Watched':t.year||t.kind)}</small></button></div>`;
 }
 const grid=items=>'<div class="grid">'+items.map(card).join('')+'</div>';
 function row(title,items,path){
@@ -133,24 +133,20 @@ function pager(p,size,limit,more=true){
     (size>=limit&&more?btn('Next page',()=>update({index:page+1}),'','06'):'')+'</section>';
 }
 const cache=new Map();
+const inFlight=new Map();
 async function api(op,path){
   const k=op+':'+(op==='jf'?statusInfo.account:'')+':'+path;
-  if(cache.has(k)&&Date.now()-cache.get(k).time<120000)return cache.get(k).data;
-  try{
-    const data=await call(op,{path});
-    if(cache.size>80)cache.delete(cache.keys().next().value);
-    cache.set(k,{data,time:Date.now()});
-    if(op==='tmdb'&&data.results&&!path.startsWith('search/')){
-      const recent=read('catalog',{});recent[k]=data;
-      while(Object.keys(recent).length>20)delete recent[Object.keys(recent)[0]];
-      save('catalog',recent);
+  if(op==='jf'&&cache.has(k)&&Date.now()-cache.get(k).time<120000)return cache.get(k).data;
+  if(inFlight.has(k))return inFlight.get(k);
+  const request=call(op,{path}).then(data=>{
+    if(op==='jf'){
+      if(cache.size>80)cache.delete(cache.keys().next().value);
+      cache.set(k,{data,time:Date.now()});
     }
     return data;
-  }catch(e){
-    const offline=read('catalog',{})[k];
-    if(offline){toast('Offline · Showing saved catalog');return offline}
-    throw e;
-  }
+  }).finally(()=>inFlight.delete(k));
+  inFlight.set(k,request);
+  return request;
 }
 const tmdb=path=>api('tmdb',path);
 const jf=path=>api('jf',path+(path.includes('?')?'&':'?')+'userId='+encodeURIComponent(statusInfo.account));
@@ -188,7 +184,28 @@ function showHero(p){
       <h1>${esc(t.title)}</h1><p>${esc(t.overview)}</p><div class="row">${btn('View details',()=>openTitle(t),'gold','11')}
       <span class="space"></span>${items.length>1?btn('‹',()=>step(-1),'clean')+(p.slide+1)+' / '+items.length+btn('›',()=>step(1),'clean'):''}</div></article>`;
   }
-  step(0);if(settings.rotate&&items.length>1)timer=setInterval(()=>{if(!document.hidden&&scrollY<200)step(1)},8500);
+  step(0);
+  if(items.length<2)return;
+  let start=null;
+  function resetRotation(){
+    clearInterval(timer);
+    if(settings.rotate)timer=setInterval(()=>{if(!document.hidden&&scrollY<200)step(1)},8500);
+  }
+  el.addEventListener('touchstart',event=>{
+    start=event.touches.length===1?event.touches[0]:null;
+  },{passive:true});
+  el.addEventListener('touchcancel',()=>{start=null});
+  el.addEventListener('touchend',event=>{
+    if(!start)return;
+    const touch=event.changedTouches[0];
+    const dx=touch.clientX-start.clientX,dy=touch.clientY-start.clientY;
+    start=null;
+    if(Math.abs(dx)<42||Math.abs(dx)<Math.abs(dy)*1.5)return;
+    if(event.cancelable)event.preventDefault();
+    step(dx<0?1:-1);
+    resetRotation();
+  },{passive:false});
+  resetRotation();
 }
 const welcome={kind:'movie',title:'Arrival',id:'329865',back:'Arrival.png',year:'2016',minutes:116,genres:'Sci-Fi',
   overview:'A linguist is called in to communicate with visitors from another world as twelve mysterious spacecraft appear across Earth.'};
@@ -217,19 +234,50 @@ async function homeContent(p,html){
   const rows=results.filter(Boolean);
   p.hero=rows.flatMap(s=>s.items||[]).filter(t=>t.back).slice(0,6);
   if(!p.hero.length)p.hero=[welcome];
-  return html+'<div class="home-tools">'+btn('Edit shelves',editShelves,'link','20')+'</div><div class="hero" id="hero"></div>'+
+  return html+'<div class="hero" id="hero"></div>'+
     rows.map(s=>s.markup??row(s.title,s.items,s.path)).join('')+
-    '<section><h2>Personal media</h2>'+local()+(statusInfo.server?'':servers())+(statusInfo.tmdb?'':connect())+'</section>'+guidesMenu();
+    (settings.personalMedia?'<section><h2>Personal media</h2>'+local()+(statusInfo.server?'':servers())+(statusInfo.tmdb?'':connect())+'</section>':'')+guidesMenu();
 }
-async function home(p){
-  const page=p.page,type=page==='Series'?'tv':'movie',home=page==='Home';
-  let html=tabs(['Home','Films','Series','New & Popular'],page,x=>go(x,{},true));
-  if(home)return homeContent(p,html);
-  if(!statusInfo.tmdb)return html+'<h1>'+page+'</h1>'+connect()+guidesMenu();
+function discoveryRows(page){
+  const type=page==='Series'?'tv':'movie';
   const rows=page==='New & Popular'?[['New in cinemas','movie/now_playing'],['On the air','tv/on_the_air'],['Coming soon','movie/upcoming'],['Trending today','trending/all/day']]:
     [['Popular '+page.toLowerCase(),type+'/popular'],['Top rated',type+'/top_rated'],
     ...[['Action',type==='tv'?10759:28],['Sci-Fi',type==='tv'?10765:878],['Crime',80],['Drama',18],['Animation',16]].map(([n,id])=>[n,'discover/'+type+'?with_genres='+id]),
     ...[['Korean','ko'],['Japanese','ja'],['Chinese','zh']].map(([n,id])=>[n,'discover/'+type+'?with_original_language='+id])];
+  return rows;
+}
+
+async function warmCatalog(){
+  if(!statusInfo.tmdb)return;
+  const paths=[...new Set([...homeShelves.map(s=>s[2]),...['Films','Series','New & Popular'].flatMap(page=>discoveryRows(page).map(row=>row[1]))].filter(Boolean))];
+  const loaded=read('catalogBuilt',0);
+  if(loaded&&Date.now()>=loaded&&Date.now()-loaded<432000000)return;
+  const splash=$('#splash');
+  splash?.classList.add('building');
+  let done=0,failed=0,queue=paths.slice();
+  const worker=async()=>{
+    while(queue.length&&!(failed>=4&&failed===done)){
+      const path=queue.shift();
+      try{await catalogRows(path)}catch(error){failed++}
+      done++;
+      const progress=$('#warm-progress');
+      if(progress){
+        progress.max=paths.length;progress.value=done;
+        $('#warm-label').textContent='Preparing your library · '+done+' / '+paths.length;
+      }
+    }
+  };
+  await Promise.all(Array.from({length:4},worker));
+  if(!failed)save('catalogBuilt',Date.now());
+  else toast('Some shelves are unavailable. Check your connection and try again.');
+}
+
+async function home(p){
+  const page=p.page,home=page==='Home';
+  let html=tabs(['Home','Films','Series','New & Popular'],page,x=>go(x,{},true));
+  if(home)return homeContent(p,html);
+  if(!statusInfo.tmdb)return html+'<h1>'+page+'</h1>'+connect()+guidesMenu();
+  const rows=discoveryRows(page);
   const data=await Promise.all(rows.map(async ([title,path])=>[title,await catalogRows(path).catch(()=>[]),path]));
   p.hero=data.flatMap(r=>r[1]).filter(t=>t.back).slice(0,6);
   if(!data.some(r=>r[1].length))throw Error('No titles available. Check TMDB and your network.');
@@ -254,7 +302,7 @@ function select(id,values,selected){
 }
 async function searchPage(p){
   const kind=p.type||'multi',q=p.query||'',index=p.index||1,source=p.server?'Jellyfin':p.source||'All';
-  let html=`<h1>${p.server?'Search Jellyfin':'Search'}</h1><div class="row"><input aria-label="Search" type="search" id="query" placeholder="Films and series" value="${esc(q)}">${btn('Go',()=>submitSearch(),'gold','1f')}</div>`+
+  let html=`<h1>${p.server?'Search Jellyfin':'Search'}</h1><div class="search-bar"><input aria-label="Search" type="search" id="query" enterkeyhint="search" placeholder="Films and series" value="${esc(q)}">${btn('Go',()=>submitSearch(),'gold search-go','1f')}</div>`+
     tabs(p.server?['Jellyfin']:['All',...(statusInfo.server?['Jellyfin']:[]),'Downloaded'],source,submitSearch)+
     '<div class="scroll tabs">'+select('type',[['multi','All formats'],['movie','Films'],['tv','Series']],kind)+
     select('genre',[[0,'Genre'],[18,'Drama'],[80,'Crime'],[35,'Comedy'],[16,'Animation'],[99,'Documentary'],[28,'Action'],[878,'Sci-Fi']],p.genre)+
@@ -395,9 +443,9 @@ async function details(p){
     <section>${actions(t,series,trailer,p)}</section><p>${esc(t.overview)}</p>`;
   if(cast.length)html+='<p class="muted">Cast · '+esc(cast.join(', '))+'</p>';
   if(series){
-    html+='<section><div class="heading"><h2>Episodes</h2>'+btn(p.grid?'List':'Grid',()=>update({grid:!p.grid}),'link','13')+'</div>'+
+    html+='<section><div class="heading"><h2>Episodes</h2>'+btn(settings.episodeGrid?'List':'Grid',()=>{settings.episodeGrid=!settings.episodeGrid;save('settings',settings);rerender()},'link','13')+'</div>'+
       '<div class="scroll tabs">'+seasons.map(([id,label])=>btn(label,()=>update({season:id}),p.season===id?'active':'')).join('')+'</div>';
-    html+=!episodes.length?'<p>No episodes available.</p>':p.grid?grid(episodes):episodes.map(e=>
+    html+=!episodes.length?'<p>No episodes available.</p>':settings.episodeGrid?grid(episodes):episodes.map(e=>
       `<button class="episode" ${bind(()=>openTitle(e))}>${icon(find(historyItems,e)?.done?'03':'1a')}<span>${esc(e.episode+'. '+(e.subtitle||e.title))}<small class="clamp">${esc(e.overview)}</small></span></button>`).join('');
     html+='</section>';
   }
@@ -416,6 +464,7 @@ async function connectAccount(op,input){
     stack=[{page:'Home'},{page:'Settings'}];
   }
   toast(op==='logout'?'Signed out':'Settings saved');
+  if(op==='key')localStorage.removeItem('catalogBuilt');
   if(op==='login')go('Jellyfin',{},true);
   else if(op==='key'){delete current().editKey;render()}
   else render();
@@ -446,9 +495,13 @@ async function checkUpdates(manual=false){
 }
 call('status').then(async s=>{
   statusInfo=s;appVersion=s.version||'';
-  const firstRender=render();
-  setTimeout(()=>{$('#splash')?.classList.add('splash-finished')},850);
-  await firstRender;
-  showWhatsNew();
-  if(Date.now()-read('lastUpdateCheck',0)>86400000)checkUpdates();
+  localStorage.removeItem('catalog');
+  const splashStart=Date.now();
+  await warmCatalog();
+  if(s.openUpdates)stack.push({page:'Settings'},{page:'Settings',group:'About & Updates'});
+  await render();
+  setTimeout(()=>{$('#splash')?.classList.add('splash-finished')},Math.max(0,850-(Date.now()-splashStart)));
+  if(!s.openUpdates)showWhatsNew();
+  watchUpdate();
+  if(updateTransfer?.state!=='busy'&&Date.now()-read('lastUpdateCheck',0)>86400000)checkUpdates();
 }).catch(e=>{$('#splash')?.classList.add('splash-finished');main.textContent=e.message});

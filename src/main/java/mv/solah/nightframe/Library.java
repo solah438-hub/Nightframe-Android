@@ -19,10 +19,12 @@ final class Library {
     private final SharedPreferences prefs;
     private final String client;
     private volatile String tmdb;
+    final CatalogCache cache;
     private volatile JSONObject jelly;
     final File downloads;
 
     Library(Context context) {
+        cache = new CatalogCache(context);
         prefs = context.getSharedPreferences("library", 0);
         downloads = new File(context.getFilesDir(), "movies");
         downloads.mkdirs();
@@ -149,7 +151,10 @@ final class Library {
                 prefs.edit().remove("jelly").apply();
                 jelly=new JSONObject();
                 break;
-            case "tmdb": return catalog(path,tmdb);
+            case "tmdb":
+                if (tmdb.isEmpty()) throw new IOException("Connect TMDB in Settings.");
+                return cache.get(path, () -> catalog(path, tmdb));
+            case "testTmdb": return catalog("configuration", tmdb);
             case "jf": return json(get(path));
             default: throw new IOException("Unknown action.");
         }

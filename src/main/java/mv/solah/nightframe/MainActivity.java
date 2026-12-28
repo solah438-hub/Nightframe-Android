@@ -29,7 +29,7 @@ public class MainActivity extends Activity {
         super.onCreate(state);
         if(state!=null)pendingBackup=state.getString("backup");
         library=new Library(this);
-        try { updates=new AppUpdates(this); }
+        try { updates=AppUpdates.get(this); }
         catch (android.content.pm.PackageManager.NameNotFoundException error) { throw new IllegalStateException(error); }
         web=new WebView(this);
         web.setBackgroundColor(0xff030304);
@@ -82,7 +82,7 @@ public class MainActivity extends Activity {
         File cache=new File(getCacheDir(),"art");
         cache.mkdirs();
         File target=new File(cache,(remote?"":library.server().hashCode()+"-")+path.replace('/','_'));
-        if(!target.exists()){
+        if(!target.exists() || remote && !CatalogCache.fresh(target)){
             HttpURLConnection c;
             if(remote){
                 c=(HttpURLConnection)new URL("https://image.tmdb.org/t/p/"+path).openConnection();
@@ -96,7 +96,9 @@ public class MainActivity extends Activity {
                 if(tmp.length()>0)tmp.renameTo(target);
             }finally{c.disconnect();tmp.delete();}
         }
-        return new WebResourceResponse("image/jpeg",null,new FileInputStream(target));
+        WebResourceResponse response=new WebResourceResponse("image/jpeg",null,new FileInputStream(target));
+        if(remote)response.setResponseHeaders(java.util.Collections.singletonMap("Cache-Control","no-store"));
+        return response;
     }
 
     private static void copy(InputStream in,OutputStream out,int limit)throws IOException{
@@ -116,6 +118,17 @@ public class MainActivity extends Activity {
         }
         return super.onKeyUp(keyCode,event);
     }
+    @Override protected void onNewIntent(Intent intent){
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if(UpdateService.OPEN_UPDATES.equals(intent.getAction()))js("window.openUpdates && openUpdates()");
+    }
+
+    @Override protected void onResume(){
+        super.onResume();
+        if(web!=null)js("window.watchUpdate && watchUpdate()");
+    }
+
     @Override protected void onDestroy(){
         pool.shutdownNow();downloads.shutdownNow();web.destroy();super.onDestroy();
     }
@@ -142,15 +155,33 @@ public class MainActivity extends Activity {
                 startActivityForResult(picker,export?5:6);
             });
         }
+        @JavascriptInterface public String updateState(){return UpdateService.state(updates);}
+
         @JavascriptInterface public void call(int id,String op,String data) {
-            (op.equals("download")||op.startsWith("update")?downloads:pool).execute(()->{
+            if(op.equals("updateInstall")){
+                main.post(()->{
+                    try{
+                        if(isFinishing()||isDestroyed())return;
+                        UpdateService.start(MainActivity.this, updates);
+                        js("reply("+id+",null,{})");
+                        if(Build.VERSION.SDK_INT>=33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                            !=android.content.pm.PackageManager.PERMISSION_GRANTED)
+                            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},7);
+                    }catch(Exception error){js("reply("+id+",'Could not start the download. Try again.',null)");}
+                });
+                return;
+            }
+            (op.equals("download")?downloads:pool).execute(()->{
                 try{
                     JSONObject input=new JSONObject(data), result=new JSONObject();
                     switch(op){
-                        case "status": result=library.status().put("version",updates.version());break;
+                        case "status":
+                            result=library.status().put("version",updates.version())
+                                .put("openUpdates",UpdateService.OPEN_UPDATES.equals(getIntent().getAction()));
+                            break;
                         case "updateCheck": result=updates.check();break;
-                        case "updateInstall":
-                            File apk=updates.download((bytes,total)->js("updateProgress("+bytes+","+total+")"));
+                        case "installReady":
+                            File apk=updates.verifiedDownload();
                             main.post(()->installUpdate(apk));
                             break;
                         case "download": library.download(input.getString("id"));break;
@@ -158,6 +189,7 @@ public class MainActivity extends Activity {
                             if(!library.file(input.getString("id")).delete())throw new IOException("Unable to delete download.");
                             break;
                         case "clear":
+                            library.cache.clear();
                             File[] files=new File(getCacheDir(),"art").listFiles();
                             if(files!=null)for(File f:files)f.delete();
                             break;

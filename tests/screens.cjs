@@ -4,7 +4,7 @@ const storage=new Map(),elements={},messages=[];
 const context=vm.createContext({
   console,clearTimeout,setTimeout:()=>{},clearInterval,setInterval:()=>{},
   document:{
-    querySelector:s=>elements[s]??={focus(){},querySelector(){return null},querySelectorAll(){return []},classList:{add(){},remove(){}}},
+    querySelector:s=>elements[s]??={focus(){},addEventListener(){},querySelector(){return null},querySelectorAll(){return []},classList:{add(){},remove(){}}},
     documentElement:{dataset:{},style:{setProperty(){}}},addEventListener(){}
   },
   scrollTo(){},scrollY:0,
@@ -30,10 +30,12 @@ async function screen(page,re){
 }
 (async()=>{
   await new Promise(resolve=>setImmediate(resolve));
-  await screen({page:'Home'},/Open a video/);
+  await screen({page:'Home'},/Release guides/);
+  assert.doesNotMatch(elements.main.innerHTML,/Open a video/);
   assert.match(elements['#hero'].innerHTML,/Arrival/);
   assert.doesNotMatch(elements.nav.innerHTML,/>Jellyfin</);
-  await screen({page:'Settings'},/Server URL/);
+  await screen({page:'Settings'},/Home screen/);
+  await screen({page:'Settings',group:'Connections'},/Server URL/);
   assert.match(elements.main.innerHTML,/Setup required/);
   assert.match(elements.main.innerHTML,/Verify and save/);
   await screen({page:'Guide',name:'Marvel'},/Phase Six/);
@@ -49,12 +51,12 @@ async function screen(page,re){
   assert.equal(backup.history[0].position,1234);
   assert.doesNotMatch(JSON.stringify(backup),/credential|token/);
   run("statusInfo={tmdb:true,server:'http://example.invalid/',account:'abc'}");
-  await screen({page:'Settings'},/Change key/);
+  await screen({page:'Settings',group:'Connections'},/Change key/);
   assert.doesNotMatch(elements.main.innerHTML,/id="key"/);
   assert.match(elements.nav.innerHTML,/>Jellyfin</);
-  await screen({page:'Settings',editKey:true},/id="key"/);
+  await screen({page:'Settings',group:'Connections',editKey:true},/id="key"/);
   run("updateInfo={state:'available',version:'1.2.0',notes:'<script>sample</script>'}");
-  await screen({page:'Settings',group:'About & Updates'},/Download and install/);
+  await screen({page:'Settings',group:'About & Updates'},/Download update/);
   assert.match(elements.main.innerHTML,/&lt;script&gt;sample/);
   await screen({page:'Films'},/Top rated/);
   await screen({page:'Series'},/Japanese/);

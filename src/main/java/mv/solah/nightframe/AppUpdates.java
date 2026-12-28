@@ -19,11 +19,17 @@ final class AppUpdates {
     private final Context context;
     private final PackageInfo installed;
     private final int flags;
-    private Release available;
+    private volatile Release available;
+    private static AppUpdates instance;
+
+    static synchronized AppUpdates get(Context context) throws PackageManager.NameNotFoundException {
+        if (instance == null) instance = new AppUpdates(context.getApplicationContext());
+        return instance;
+    }
 
     private record Release(String tag, URI url, long size, String sha256) {}
 
-    AppUpdates(Context context) throws PackageManager.NameNotFoundException {
+    private AppUpdates(Context context) throws PackageManager.NameNotFoundException {
         this.context = context;
         flags = Build.VERSION.SDK_INT >= 28 ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
         installed = context.getPackageManager().getPackageInfo(context.getPackageName(), flags);
@@ -76,6 +82,35 @@ final class AppUpdates {
         } finally { connection.disconnect(); }
     }
 
+    JSONObject downloadInfo() throws JSONException {
+        Release release = available;
+        if (release == null) throw new IllegalStateException("Check for updates first.");
+        return new JSONObject().put("version", release.tag.substring(1)).put("total", release.size);
+    }
+
+    private android.content.SharedPreferences saved() {
+        return context.getSharedPreferences("updates", Context.MODE_PRIVATE);
+    }
+
+    private File apkFile() {
+        return new File(new File(context.getCacheDir(), "updates"), ASSET);
+    }
+
+    JSONObject readyInfo() throws JSONException {
+        String tag = saved().getString("tag", "");
+        File apk = apkFile();
+        if (!newer(tag, version()) || !apk.isFile() || apk.length() != saved().getLong("size", -1)) return null;
+        return new JSONObject().put("state", "ready").put("version", tag.substring(1)).put("total", apk.length());
+    }
+
+    synchronized File verifiedDownload() throws Exception {
+        File apk = apkFile();
+        if (readyInfo() == null || !digest(apk).equalsIgnoreCase(saved().getString("digest", "")))
+            throw new IOException("The update is missing or incomplete. Check for updates again.");
+        verifyPackage(apk, saved().getString("tag", ""));
+        return apk;
+    }
+
     synchronized File download(Progress progress) throws Exception {
         Release release = available;
         if (release == null) throw new IOException("Check for updates first.");
@@ -91,17 +126,19 @@ final class AppUpdates {
             if (partial.length() != release.size || !digest(partial).equalsIgnoreCase(release.sha256))
                 throw new IOException("The downloaded APK failed its integrity check.");
             if (!partial.renameTo(apk)) throw new IOException("Could not save the update APK.");
-            try { verifyPackage(apk); }
+            try { verifyPackage(apk, release.tag); }
             catch (Exception error) { apk.delete(); throw error; }
+            saved().edit().putString("tag", release.tag).putString("digest", release.sha256)
+                .putLong("size", release.size).commit();
             return apk;
         } finally { partial.delete(); }
     }
 
-    private void verifyPackage(File apk) throws IOException {
+    private void verifyPackage(File apk, String tag) throws IOException {
         PackageInfo candidate = context.getPackageManager().getPackageArchiveInfo(apk.getAbsolutePath(), flags);
         if (candidate == null || !installed.packageName.equals(candidate.packageName)
             || versionCode(candidate) <= versionCode(installed)
-            || !available.tag.equals("v" + candidate.versionName))
+            || !tag.equals("v" + candidate.versionName))
             throw new IOException("The APK does not match this app and release, or is already installed.");
         boolean sameSigner = Build.VERSION.SDK_INT >= 28
             ? candidate.signingInfo != null && installed.signingInfo != null

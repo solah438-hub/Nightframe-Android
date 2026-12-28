@@ -1,43 +1,61 @@
 'use strict';
 
-let updateTransfer=null;
-function updateProgress(bytes,total){
-  updateTransfer={busy:true,bytes,total};
-  const bar=$('#update-progress');
-  if(bar){
-    bar.value=bytes;
-    bar.max=total;
-    $('#update-progress-text').textContent=bytes===total?'Verifying APK…':Math.floor(bytes*100/total)+'% downloaded';
+let updateTransfer=null,updateTimer;
+function openUpdates(){
+  if(current().group!=='About & Updates'){
+    if(current().page!=='Settings')go('Settings');
+    go('Settings',{group:'About & Updates'});
   }
+  watchUpdate();
+}
+function updateProgress(bytes,total){
+  const bar=$('#update-progress');
+  if(!bar)return;
+  const percent=total?Math.min(100,bytes*100/total):0;
+  bar.style.width=percent+'%';
+  bar.parentNode.setAttribute('aria-valuenow',Math.floor(percent));
+  $('#update-progress-text').textContent=bytes===total?'Verifying APK…':
+    Math.floor(percent)+'% · '+(bytes/1048576).toFixed(1)+' of '+(total/1048576).toFixed(1)+' MB';
+}
+
+function watchUpdate(){
+  clearTimeout(updateTimer);
+  const old=updateTransfer;
+  updateTransfer=JSON.parse(Device.updateState?.()||'null');
+  if(old?.state!==updateTransfer?.state&&current().page==='Settings'&&current().group==='About & Updates')rerender();
+  if(updateTransfer?.state==='busy'){
+    updateProgress(updateTransfer.bytes,updateTransfer.total);
+    updateTimer=setTimeout(watchUpdate,300);
+  }else if(old?.state==='busy'&&updateTransfer?.state==='ready')toast('Update ready to install in Settings.');
 }
 
 async function installLatest(){
-  if(updateTransfer?.busy)return;
-  updateTransfer={busy:true,bytes:0,total:updateInfo.size||1};
-  rerender();
-  try{await call('updateInstall');updateTransfer=null}
-  catch(error){updateTransfer={error:error.message};throw error}
-  finally{if(current().page==='Settings'&&current().group==='About & Updates')rerender()}
+  if(updateTransfer?.state==='busy')return;
+  await call('updateInstall');
+  watchUpdate();
 }
 
 function updateSettings(){
+  const state=updateTransfer?.state;
   const available=updateInfo?.state==='available';
-  const size=updateInfo?.size?' · '+(updateInfo.size/1048576).toFixed(1)+' MB':'';
-  const status=available?'Available v'+esc(updateInfo.version)+size:
-    updateInfo?.state==='current'?'You’re up to date.':
-    updateInfo?.state==='none'?'No release is published on GitHub yet.':'Get Nightframe updates from GitHub.';
+  const size=updateTransfer?.total||updateInfo?.size;
+  const version=updateTransfer?.version||updateInfo?.version;
+  const status=state==='ready'?'Ready to install':state==='busy'?'Downloading in the background':
+    available?'Update available':updateInfo?.state==='current'?'You’re up to date.':
+    updateInfo?.state==='none'?'No release is published yet.':'Check GitHub for a new version.';
   return `<div class="panel"><div class="setting-heading"><h2>App updates</h2><span class="connection">Installed v${esc(appVersion)}</span></div>
-    <p>${status}</p>
+    <p>${status}${version?' · v'+esc(version):''}${size?' · '+(size/1048576).toFixed(1)+' MB':''}</p>
     ${available&&updateInfo.notes?'<p class="release-notes">'+esc(updateInfo.notes)+'</p>':''}
-    ${updateTransfer?.busy?'<progress id="update-progress" value="'+updateTransfer.bytes+'" max="'+updateTransfer.total+'"></progress><p id="update-progress-text" role="status">Downloading update…</p>':''}
-    ${updateTransfer?.error?'<p role="alert">'+esc(updateTransfer.error)+'</p>':''}
+    ${state==='busy'?'<div class="update-track" role="progressbar" aria-label="Update download" aria-valuemin="0" aria-valuemax="100"><span id="update-progress"></span></div><p id="update-progress-text" role="status">Starting download…</p>':''}
+    ${state==='error'?'<p role="alert">'+esc(updateTransfer.error)+'</p>':''}
     <div class="actions">
-    ${available&&!updateTransfer?.busy?btn(updateTransfer?.error?'Retry download':'Download and install',installLatest,'gold','0a'):''}
-    ${!updateTransfer?.busy?btn('Check for updates',()=>checkUpdates(true),'','1c'):''}</div></div>`;
+    ${state==='ready'?btn('Install update',async()=>{try{await call('installReady')}catch(error){updateTransfer={state:'error',error:error.message};rerender();throw error}},'gold','03'):''}
+    ${available&&state!=='busy'&&state!=='ready'?btn(state==='error'?'Retry download':'Download update',installLatest,'gold','0a'):''}
+    ${state!=='busy'?btn('Check for updates',()=>checkUpdates(true),'','1c'):''}</div></div>`;
 }
 
 async function testConnection(service){
-  await call(service==='tmdb'?'tmdb':'jf',{path:service==='tmdb'?'configuration':'Users/Me'});
+  await call(service==='tmdb'?'testTmdb':'jf',{path:service==='tmdb'?'configuration':'Users/Me'});
   toast(service==='tmdb'?'TMDB connection verified':'Jellyfin connection verified');
 }
 
@@ -58,28 +76,56 @@ function jellyfinSettings(){
       },'gold','18')}`}</div>`;
 }
 
+function settingRow(title,description,glyph,color,action){
+  return `<button class="setting-row" ${bind(action)}><span class="setting-icon" style="background:${color}">${icon(glyph)}</span>
+    <span class="space">${esc(title)}<small>${esc(description)}</small></span>${icon('06')}</button>`;
+}
+function settingSwitch(title,description,key,defaultValue=true){
+  const enabled=settings[key]??defaultValue;
+  return `<button class="setting-row" role="switch" aria-checked="${enabled}" ${bind(()=>{
+    settings[key]=!enabled;save('settings',settings);rerender();
+  })}><span class="space">${esc(title)}<small>${esc(description)}</small></span><span class="setting-switch"></span></button>`;
+}
+const settingsGroup=contents=>'<div class="settings-group">'+contents+'</div>';
 function preferences(){
-  const group=current().group||'Connections';
-  const groups=['Connections','Playback','Downloads','Appearance','About & Updates'];
-  const header='<h1>Settings</h1>'+tabs(groups,group,x=>update({group:x}));
-  if(group==='Connections')return header+tmdbSettings(statusInfo.tmdb)+jellyfinSettings();
-  if(group==='Downloads')return header+`<div class="panel"><h2>Offline downloads</h2><p>${downloads.length} saved on this device</p>
-    ${btn('View downloads',()=>go('Shelf',{title:'Downloads',items:downloads}),'gold','0a')}</div>`;
-  if(group==='Appearance')return header+`<section><h2>Appearance</h2><p>Theme</p>
-    ${tabs(themes,themes[settings.theme],name=>{settings.theme=themes.indexOf(name);rerender()})}
-    <div class="actions">${btn('Background',()=>Device.pick(true),'','17')}&nbsp;
-    ${settings.wall?btn('Restore texture',async()=>{await call('wall');delete settings.wall;rerender()}):''}</div></section>
-    <section>${btn('Edit Home shelves',editShelves,'','20')}</section>`;
-  if(group==='About & Updates')return header+updateSettings()+`<div class="panel"><h2>Backup and restore</h2>
-    <p>Save your lists, playback history, and preferences to a file. Sign in again and reconnect local files on the new device.</p>
-    <div class="actions">${btn('Export backup',()=>Device.backup(true,JSON.stringify(backupSnapshot())),'','0a')}
-    ${btn('Restore backup',()=>Device.backup(false,''),'','10')}</div></div>
-    <section>${btn('Clear artwork and catalog cache',async()=>{await call('clear');cache.clear();localStorage.removeItem('catalog');toast('Cache cleared')},'','1c')}</section>`;
-  return header+`<section><h2>Browsing and playback</h2>
-    ${[['rotate','Rotate featured titles'],['global','Include Jellyfin in search'],['replayDefault','Replay 10 seconds with captions']].map(([k,label])=>{
-      const enabled=settings[k]??true;
-      return tile(enabled?'03':'16',label,enabled?'On':'Off',()=>{settings[k]=!enabled;rerender()});
-    }).join('')}
-    <p>Default web player</p>${tabs(providers,providers[settings.provider],name=>{settings.provider=providers.indexOf(name);rerender()})}
-    <p class="muted">Third-party web players use their own controls and availability.</p></section>`;
+  const group=current().group;
+  const header='<h1>'+esc(group||'Settings')+'</h1>';
+  if(!group){
+    const row=(name,hint,glyph,color)=>settingRow(name,hint,glyph,color,()=>go('Settings',{group:name}));
+    const services=[statusInfo.tmdb?'TMDB':'',statusInfo.server?'Jellyfin':''].filter(Boolean).join(', ');
+    return header+settingsGroup(
+      row('Connections',services?services+' connected':'TMDB, Jellyfin','18','#3385ec')+
+      row('Playback','Subtitles, replay, web player','1a','#8d65dc')+
+      row('Downloads',downloads.length+' saved on this device','0a','#299c83')
+    )+settingsGroup(
+      row('Home screen','Edit shelves, personal media, featured titles','13','#e49739')+
+      row('Appearance','Theme, background','17','#bc6097')
+    )+settingsGroup(row('About & Updates','Version '+appVersion+', backup and restore','11','#617f9d'));
+  }
+  if(group==='Connections')return header+tmdbSettings(statusInfo.tmdb)+jellyfinSettings()+
+    settingsGroup(settingSwitch('Include Jellyfin in search','Search your server alongside TMDB','global'));
+  if(group==='Home screen')return header+settingsGroup(
+    settingRow('Edit shelves','Pin, reorder and hide shelves','12','#e49739',editShelves)+
+    settingSwitch('Personal media','Show local video and connection shortcuts on Home','personalMedia',false)+
+    settingSwitch('Rotate featured titles','Advance the hero banner automatically','rotate'));
+  if(group==='Downloads')return header+settingsGroup(settingRow('Offline downloads',downloads.length+' saved on this device',
+    '0a','#299c83',()=>go('Shelf',{title:'Downloads',items:downloads})));
+  if(group==='Appearance')return header+settingsGroup(
+    settingRow('Theme',themes[settings.theme],'17','#bc6097',()=>openSheet('Theme',
+      themes.map((name,i)=>btn(name,()=>{settings.theme=i;rerender()},settings.theme===i?'active':'')).join(' ')))+
+    settingRow('Background',settings.wall?'Custom image':'Charcoal texture','18','#617f9d',()=>Device.pick(true))+
+    (settings.wall?settingRow('Restore texture','Use the original charcoal background','1e','#617f9d',async()=>{
+      await call('wall');delete settings.wall;rerender();
+    }):''));
+  if(group==='About & Updates')return header+updateSettings()+settingsGroup(
+    settingRow('Export backup','Lists, viewing history and preferences','0a','#299c83',()=>Device.backup(true,JSON.stringify(backupSnapshot())))+
+    settingRow('Restore backup','Merge a saved Nightframe file','10','#3385ec',()=>Device.backup(false,''))+
+    settingRow('Clear cache','Remove artwork and TMDB data','1c','#617f9d',async()=>{
+      await call('clear');cache.clear();localStorage.removeItem('catalogBuilt');toast('Cache cleared');
+    }));
+  return header+settingsGroup(
+    settingSwitch('Replay with captions','Show captions during a 10-second replay','replayDefault')+
+    settingSwitch('Episode grid','Use a grid for every series','episodeGrid',false)+
+    settingRow('Default web player',providers[settings.provider],'1a','#8d65dc',()=>openSheet('Default web player',
+      providers.map((name,i)=>btn(name,()=>{settings.provider=i;rerender()},settings.provider===i?'active':'')).join(' '))));
 }

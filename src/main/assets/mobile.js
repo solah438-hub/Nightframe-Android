@@ -246,7 +246,7 @@ async function playbackSheet(t){
   show(editions);
 }
 
-const backupSettings=['theme','rotate','global','provider','sources','shelves','autoplay','replayDefault','replayCaptions','playOptions'];
+const backupSettings=['theme','rotate','global','provider','sources','shelves','autoplay','replayDefault','replayCaptions','playOptions','episodeGrid','personalMedia'];
 function cleanBackupTitle(item){
   if(!item||typeof item!=='object'||!['movie','tv','jelly','download','local'].includes(item.kind)||typeof item.title!=='string')return null;
   if(!/^[a-z0-9:_./%-]{1,500}$/i.test(String(item.id)))return null;
@@ -268,7 +268,7 @@ function safePreferences(input){
   const clean={};
   if(Number.isInteger(input.theme)&&input.theme>=0&&input.theme<=2)clean.theme=input.theme;
   if(Number.isInteger(input.provider)&&input.provider>=0&&input.provider<=4)clean.provider=input.provider;
-  for(const k of ['rotate','global','replayDefault'])if(typeof input[k]==='boolean')clean[k]=input[k];
+  for(const k of ['rotate','global','replayDefault','episodeGrid','personalMedia'])if(typeof input[k]==='boolean')clean[k]=input[k];
   if(Array.isArray(input.shelves))clean.shelves=input.shelves.filter(x=>x&&homeShelves.some(s=>s[0]===x.id))
     .map(s=>({id:s.id,hidden:s.hidden===true,pinned:s.pinned===true})).slice(0,homeShelves.length);
   for(const name of ['sources','autoplay','replayCaptions','playOptions']){
@@ -310,9 +310,9 @@ function backupRestored(raw){
 }
 
 function showWhatsNew(){
-  if(appVersion!=='1.2.0'||read('seenVersion','')===appVersion)return;
+  if(appVersion!=='1.3.0'||read('seenVersion','')===appVersion)return;
   const dismiss=()=>save('seenVersion',appVersion);
   openSheet('What’s new in '+appVersion,
-    '<ul class="release-list"><li>Resume straight from Home and arrange your shelves.</li><li>Use touch gestures, caption replay, and next-episode controls.</li><li>Filter search, back up your library, and see update download progress.</li></ul>'+
+    '<ul class="release-list"><li>Swipe featured titles and save your episode layout across shows.</li><li>Manage Home shelves and personal media in Settings.</li><li>Browse with a five-day TMDB cache and download updates in the background.</li></ul>'+
     btn('Done',closeSheet,'gold','03'),dismiss);
 }
