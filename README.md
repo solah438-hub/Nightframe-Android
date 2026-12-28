@@ -1,42 +1,53 @@
-<p align="center">
-  <img src="Assets/Nightframe.png" width="92" alt="Nightframe icon">
-</p>
-
-<h1 align="center">Nightframe for Android</h1>
-
-<p align="center">Discover films and series, track what you watch, and play media from your phone or Jellyfin.</p>
+<h1 align="center">
+  <img src="docs/readme/masthead.svg" width="1120" alt="Nightframe for Android">
+</h1>
 
 <p align="center">
-  <a href="https://github.com/solah438-hub/Nightframe-Android/releases/latest/download/Nightframe-Android.apk"><strong>Download APK</strong></a>
-  · <a href="#install">Setup guide</a>
-  · <a href="https://github.com/solah438-hub/Nightframe-Android/releases">Release notes</a>
-  · <a href="https://github.com/solah438-hub/Nightframe">Windows edition</a>
+  <a href="https://github.com/solah438-hub/Nightframe-Android/releases/latest/download/Nightframe-Android.apk"><img src="docs/readme/download.svg" width="210" height="48" alt="Download Android APK"></a>
+  <a href="#install"><img src="docs/readme/setup-guide.svg" width="137" height="48" alt="Setup guide"></a>
+  <a href="https://github.com/solah438-hub/Nightframe-Android/releases"><img src="docs/readme/releases.svg" width="140" height="48" alt="Release notes"></a>
 </p>
 
-![Nightframe's Arrival artwork](Assets/Arrival.png)
+<p align="center">
+  The Android edition of <a href="https://github.com/solah438-hub/Nightframe">Nightframe for Windows</a> brings the same library and playback experience to your phone. Discover films and series, track what you watch, and play local files, Jellyfin videos, or supported web streams.
+</p>
 
 ## Inside Nightframe
 
-| Discover | Watch | Keep track |
-| --- | --- | --- |
-| Browse rotating features, poster shelves, TMDB films and series, and Marvel and DC release guides. | Play local files and Jellyfin videos, add SRT or WebVTT subtitles, and use picture-in-picture on supported devices. | Save titles to My List, resume native playback, browse Watch History, and keep Jellyfin downloads for offline use. |
+| Animated launch | Featured titles |
+| --- | --- |
+| <img src="src/main/assets/nightframe-splash.png" width="220" alt="Nightframe's illustrated projector under a night sky"> | <img src="Assets/Arrival.png" width="480" alt="Arrival artwork from the Nightframe home banner"> |
+| The illustrated projector opens Nightframe while the app prepares your catalog. | Swipe the featured banner or open a shelf to browse a full grid of titles. |
 
-Backdrops and progress bars in Continue Watching let you resume with a tap. Edit Home shelves to pin, hide, or reorder them. Playback options are available beside the Play button. The native player supports touch seeking, a screen lock, brightness and volume gestures, and caption replay. Jellyfin episodes and downloaded series can offer the next episode when available.
+## Features
 
-Nightframe includes Gold, Midnight Blue and Oxblood themes, plus custom backgrounds. Jellyfin appears in the bottom navigation after sign-in. Search can include titles from your server alongside TMDB results.
+### Discover and organize
+
+- **Home and catalog** bring together TMDB films, series, new releases and Jellyfin shelves. Open **Settings → Home screen → Edit shelves** to pin, reorder or hide rows.
+- **Search** across TMDB, Jellyfin and downloads. Filter by format, year, genre, language, rating and watch status. Open the Marvel and DC guides for films in release order.
+- **My Nightframe** keeps My List, Continue Watching, Downloads and Watch History together. Tap a landscape card to resume or press and hold a poster to see its actions.
+
+### Play and personalize
+
+- **Playback options** beside Play or Resume let you choose a source, available edition, audio language and subtitles. The native player supports SRT and WebVTT files, picture-in-picture and a screen lock.
+- **Touch controls** let you double-tap to seek 10 seconds and tap again to extend the jump. Swipe up or down on the left for brightness or on the right for volume.
+- **Series** share a single list or grid preference. Jellyfin and downloaded episodes can show a next-episode countdown. Set autoplay separately for each series.
+- **Appearance** includes Nightframe Gold, Midnight Blue, Oxblood and custom backgrounds.
 
 ## Install
 
 1. Download the current signed APK from [GitHub Releases](https://github.com/solah438-hub/Nightframe-Android/releases/latest). Nightframe requires Android 8.0 or later.
 2. Open the APK on your phone and confirm installation. Android may ask you to allow installs from the app that opened the file.
-3. Select **Open a video** to play a local file. For Jellyfin, open **Settings → Jellyfin** and enter a server address reachable from your phone.
-4. For the TMDB catalog, open **Settings → TMDB** and verify your own [TMDB API key or read access token](https://www.themoviedb.org/settings/api).
+3. Select **My List → Open a video** to play a local file. For Jellyfin, open **Settings → Connections → Jellyfin** and enter a server address reachable from your phone.
+4. For the TMDB catalog, open **Settings → Connections → TMDB** and verify your own [TMDB API key or read access token](https://www.themoviedb.org/settings/api).
 
 If you installed the original debug test APK, export any media you need before switching. Android requires uninstalling that build before installing the GitHub edition. Uninstalling clears local settings, lists, history and private downloads.
 
-## Home and catalog
+## Personal media setup
 
-Open **Settings → Home screen** to edit shelves or enable personal media shortcuts. Swipe featured titles and press and hold a poster for quick actions. The episode layout applies to all series.
+- **Jellyfin** appears in the navigation bar after sign-in. Use **Test connection** in Connections to check server access.
+- **Local files** are available from My List. Turn on **Settings → Home screen → Personal media** to show shortcuts on Home.
+- **Downloads** are stored on your device. Open a Jellyfin title and select **Download** to save it for offline playback.
 
 Nightframe prepares the initial TMDB shelves on first launch with a connected account. Catalog responses and artwork are stored for five days. Use **Settings → About & Updates → Clear cache** to refresh manually.
 
