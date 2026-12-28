@@ -115,7 +115,7 @@ function continueShelf(){
     const percent=duration?Math.min(100,Math.round(t.position*100/duration)):0;
     const hint=duration?timeText(duration-t.position)+' left':timeText(t.position)+' watched';
     return `<div class="resume-card"><button class="resume-play" aria-label="${esc('Resume '+nameOf(t))}" ${bind(()=>play(t,t.position))}>
-      <span class="resume-art">${image(t.back||t.poster)}<span class="resume-icon">${icon('1a')}</span><span class="track" style="width:${percent}%"></span></span>
+      <span class="resume-art">${t.episode!=null?episodeImage(t):image(t.back||t.poster)}<span class="resume-icon">${icon('1a')}</span><span class="track" style="width:${percent}%"></span></span>
       <b>${esc(nameOf(t))}</b><small>${esc([t.subtitle,hint].filter(Boolean).join(' · '))}</small></button>
       ${overflow(t,continueMenu)}</div>`;
   }).join('')+'</div></section>';

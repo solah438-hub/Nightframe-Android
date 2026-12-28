@@ -42,7 +42,15 @@ document.addEventListener('click',async event=>{
   el.disabled=true;
   try{await fn()}catch(e){toast(e.message)}finally{el.disabled=false}
 });
-document.addEventListener('error',e=>{if(e.target.tagName==='IMG')e.target.remove()},true);
+document.addEventListener('error',e=>{
+  const img=e.target;
+  if(img.tagName!=='IMG')return;
+  const fallback=img.dataset.fallback;
+  if(fallback){
+    delete img.dataset.fallback;
+    img.src=fallback;
+  }else img.remove();
+},true);
 function theme(){
   root.dataset.theme=settings.theme;
   root.style.setProperty('--wall',settings.wall?'url(wall?v='+settings.wall+')':'url(CharcoalPlaster.png)');
@@ -107,15 +115,30 @@ async function render(restore=false){
 const key=t=>t.kind+':'+t.id+(t.episode!=null&&t.kind==='tv'?':'+t.season+':'+t.episode:'');
 const find=(items,t)=>items.find(x=>key(x)===key(t));
 const meta=t=>[t.year,t.minutes?Math.round(t.minutes)+' min':'',t.rating?'★ '+Number(t.rating).toFixed(1):'',t.genres].filter(Boolean).join('  ·  ');
-const image=(src,alt='')=>src?`<img loading="lazy" src="${esc(src)}" alt="${esc(alt)}">`:'';
+function image(src,alt='',fallback=''){
+  if(!src)return '';
+  const retry=fallback&&fallback!==src?' data-fallback="'+esc(fallback)+'"':'';
+  return `<img loading="lazy" src="${esc(src)}" alt="${esc(alt)}"${retry}>`;
+}
+function episodeImage(t){
+  // Older saved Jellyfin episodes may still point at the series poster.
+  if(t.kind==='jelly'||t.kind==='download'){
+    const primary='art/'+t.id+'/Primary';
+    const fallback=t.back||(t.poster!==primary?t.poster:'');
+    return image(primary,'',fallback);
+  }
+  return image(t.back||t.poster,'',t.poster);
+}
 const nameOf=t=>t.title+(t.episode!=null?' · S'+t.season+' E'+t.episode:'');
 const openTitle=t=>go('Details',{item:t});
 function card(t){
   const h=find(historyItems,t),pct=h?.done?100:h?.duration?Math.min(100,h.position*100/h.duration):0;
-  return `<div class="poster-item" ${bind(()=>posterMenu(t)).replace("data-action","data-poster")}><button class="card" aria-description="Press and hold for options" ${bind(()=>openTitle(t))}><span class="poster">${icon(t.kind==='local'?'10':'08')}${image(t.poster||t.back)}
+  const episode=t.episode!=null;
+  const art=episode?episodeImage(t):image(t.poster||t.back);
+  return `<div class="poster-item" ${bind(()=>posterMenu(t)).replace("data-action","data-poster")}><button class="card" aria-description="Press and hold for options" ${bind(()=>openTitle(t))}><span class="poster${episode?' episode-still':''}">${icon(t.kind==='local'?'10':'08')}${art}
     ${t.kind==='jelly'||t.kind==='download'||t.match?'<span class="badge">'+(t.kind==='download'?'Offline':'Jellyfin')+'</span>':''}
-    ${pct?'<span class="track" style="width:'+pct+'%"></span>':''}</span><b>${esc(nameOf(t))}</b>
-    <small>${esc(h?.done?'Watched':t.year||t.kind)}</small></button></div>`;
+    ${pct?'<span class="track" style="width:'+pct+'%"></span>':''}</span><b>${esc(episode?'E'+t.episode+' · '+(t.subtitle||t.title):nameOf(t))}</b>
+    <small>${esc(h?.done?'Watched':episode?t.title:t.year||t.kind)}</small></button></div>`;
 }
 const grid=items=>'<div class="grid">'+items.map(card).join('')+'</div>';
 function row(title,items,path){
@@ -431,22 +454,26 @@ async function details(p){
     const chosen=p.season??seasons.find(s=>s[0]!==0)?.[0]??seasons[0][0];
     p.season=chosen;
     if(t.kind==='jelly'){
-      episodes=(await jf('Shows/'+t.id+'/Episodes?seasonId='+chosen+'&isMissing=false&fields=Overview')).Items.map(v=>({...jelly(v),seriesId:v.SeriesId||t.id,seasonId:chosen,poster:t.poster,back:t.back}));
+      episodes=(await jf('Shows/'+t.id+'/Episodes?seasonId='+chosen+'&isMissing=false&fields=Overview')).Items.map(v=>({
+        ...jelly(v),seriesId:v.SeriesId||t.id,seasonId:chosen,back:t.back||t.poster
+      }));
     }else{
       episodes=(await tmdb('tv/'+t.id+'/season/'+chosen)).episodes.map(e=>({...t,season:chosen,episode:e.episode_number,
         subtitle:e.name,overview:e.overview,minutes:e.runtime,back:e.still_path?'art/w780'+e.still_path:t.back,match:undefined}));
     }
   }
-  const backdrop=t.back||t.poster;
-  let html=`<div class="hero" style="min-height:${backdrop?'clamp(234px,40vh,440px)':'150px'}">${image(backdrop)}<article>
+  const backdrop=t.episode!=null?episodeImage(t):image(t.back||t.poster);
+  let html=`<div class="hero" style="min-height:${backdrop?'clamp(234px,40vh,440px)':'150px'}">${backdrop}<article>
     <div class="meta">${esc(meta(t))}</div><h1>${esc(nameOf(t))}</h1>${t.subtitle?'<h3>'+esc(t.subtitle)+'</h3>':''}</article></div>
     <section>${actions(t,series,trailer,p)}</section><p>${esc(t.overview)}</p>`;
   if(cast.length)html+='<p class="muted">Cast · '+esc(cast.join(', '))+'</p>';
   if(series){
     html+='<section><div class="heading"><h2>Episodes</h2>'+btn(settings.episodeGrid?'List':'Grid',()=>{settings.episodeGrid=!settings.episodeGrid;save('settings',settings);rerender()},'link','13')+'</div>'+
       '<div class="scroll tabs">'+seasons.map(([id,label])=>btn(label,()=>update({season:id}),p.season===id?'active':'')).join('')+'</div>';
-    html+=!episodes.length?'<p>No episodes available.</p>':settings.episodeGrid?grid(episodes):episodes.map(e=>
-      `<button class="episode" ${bind(()=>openTitle(e))}>${icon(find(historyItems,e)?.done?'03':'1a')}<span>${esc(e.episode+'. '+(e.subtitle||e.title))}<small class="clamp">${esc(e.overview)}</small></span></button>`).join('');
+    html+=!episodes.length?'<p>No episodes available.</p>':settings.episodeGrid?'<div class="grid episode-grid">'+episodes.map(card).join('')+'</div>':episodes.map(e=>
+      `<button class="episode" ${bind(()=>openTitle(e))}><span class="poster episode-still">${icon('1a')}${episodeImage(e)}</span>
+        <span class="space">${esc(e.episode+'. '+(e.subtitle||e.title))}${find(historyItems,e)?.done?' '+icon('03'):''}
+        <small class="clamp">${esc(e.overview)}</small></span></button>`).join('');
     html+='</section>';
   }
   return html+row('In this collection',parts)+row('More like this',similar)+stickyPlayback(t,series?(episodes.find(e=>resumeAt(e)>0)||episodes.find(e=>!watched(e))||episodes[0]):undefined);

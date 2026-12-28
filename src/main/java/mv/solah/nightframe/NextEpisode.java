@@ -44,7 +44,7 @@ final class NextEpisode {
                 .put("title",current.optString("title")).put("subtitle",info.optString("Name"))
                 .put("seriesId",series).put("seasonId",info.optString("SeasonId"))
                 .put("season",info.optInt("ParentIndexNumber")).put("episode",info.optInt("IndexNumber"))
-                .put("position",0).put("poster",current.optString("poster")).put("back",current.optString("back"));
+                .put("position",0).put("poster","art/"+next+"/Primary").put("back",current.optString("back"));
             return new Suggestion(item,artwork(library,next));
         }
         return null;

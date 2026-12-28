@@ -14,10 +14,12 @@ const context=vm.createContext({
     messages.push([op,path]);
     let response={};
     if(op==='jf')response={Items:[{Name:'Sample film',Id:'0'.repeat(32),Type:'Movie',ProviderIds:{Tmdb:'3'}}]};
+    if(path.includes('/Seasons?'))response={Items:[{Id:'a'.repeat(32),Name:'Season 1'}]};
+    if(path.includes('/Episodes?'))response={Items:[{Id:'b'.repeat(32),Name:'Pilot',Type:'Episode',SeriesName:'Sample series',IndexNumber:1,ParentIndexNumber:1}]};
     if(op==='tmdb'){
       const item={id:3,title:'Sample film',media_type:'movie',release_date:'2020',backdrop_path:'/art.jpg'};
       response={...item,results:[item]};
-      if(path.startsWith('tv/'))response={...response,media_type:'tv',seasons:[{name:'Season 1',season_number:1,episode_count:2}],episodes:[{episode_number:1,name:'First episode'}]};
+      if(path.startsWith('tv/'))response={...response,media_type:'tv',poster_path:'/series.jpg',seasons:[{name:'Season 1',season_number:1,episode_count:2}],episodes:[{episode_number:1,name:'First episode',still_path:'/first.jpg'},{episode_number:2,name:'Second episode'}]};
     }
     queueMicrotask(()=>context.reply(id,null,response));
   },play:data=>messages.push(['play',JSON.parse(data)])}
@@ -64,6 +66,18 @@ async function screen(page,re){
   await screen({page:'Search',query:'Sample'},/Jellyfin/);
   assert.equal(elements.main.innerHTML.match(/class="card"/g).length,1);
   await screen({page:'Details',item:{kind:'tv',id:'3'}},/First episode/);
+  assert.match(elements.main.innerHTML,/src="art\/w780\/first.jpg"[^>]*data-fallback="art\/w342\/series.jpg"/);
+  run('settings.episodeGrid=true');
+  await screen({page:'Details',item:{kind:'tv',id:'3'}},/episode-grid/);
+  assert.match(elements.main.innerHTML,/src="art\/w780\/first.jpg"/);
+  assert.match(elements.main.innerHTML,/src="art\/w1280\/art.jpg"/);
+  const series={kind:'jelly',type:'Series',title:'Sample series',id:'c'.repeat(32),poster:'art/'+'c'.repeat(32)+'/Primary'};
+  for(const layout of [false,true]){
+    run('settings.episodeGrid='+layout);
+    await screen({page:'Details',item:series},/Pilot/);
+    assert.ok(elements.main.innerHTML.includes('src="art/'+'b'.repeat(32)+'/Primary"'));
+    assert.ok(elements.main.innerHTML.includes('data-fallback="'+series.poster+'"'));
+  }
   await screen({page:'Details',item:{kind:'jelly',id:'abc',title:'Sample film'}},/Download/);
   console.log('Screen tests passed');
 })().catch(e=>{console.error(e);process.exitCode=1});

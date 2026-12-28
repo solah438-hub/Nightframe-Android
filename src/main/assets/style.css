@@ -73,6 +73,12 @@ section{margin-top:25px}
 .episode{display:flex;gap:12px;text-align:left;justify-content:flex-start;width:100%;padding:14px 0;border-bottom:1px solid #ffffff16;line-height:1.5}
 .episode i{color:var(--gold)}
 .episode small{margin-top:3px}
+.episode-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,clamp(140px,36vw,220px)),1fr))}
+.poster.episode-still{aspect-ratio:16/9}
+.episode .episode-still{width:clamp(100px,32vw,160px);flex:none}
+.episode .space{min-width:0}
+.episode-grid .card b{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-height:1.35}
+@supports not (aspect-ratio:16/9){.poster.episode-still:before{padding-top:56.25%}}
 #toast{position:fixed;bottom:78px;left:50%;transform:translateX(-50%);background:#252628;color:#fafafa;border:1px solid #ffffff26;border-radius:12px;padding:13px 18px;z-index:8;width:max-content;max-width:90vw;box-shadow:0 6px 18px #0008}
 #toast:empty{display:none}
 .loading-page{position:relative}
