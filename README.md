@@ -12,13 +12,6 @@
   The Android edition of <a href="https://github.com/solah438-hub/Nightframe">Nightframe for Windows</a> brings the same library and playback experience to your phone. Discover films and series, track what you watch, and play local files, Jellyfin videos, or supported web streams.
 </p>
 
-## Inside Nightframe
-
-| Animated launch | Featured titles |
-| --- | --- |
-| <img src="src/main/assets/nightframe-splash.png" width="220" alt="Nightframe's illustrated projector under a night sky"> | <img src="Assets/Arrival.png" width="480" alt="Arrival artwork from the Nightframe home banner"> |
-| The illustrated projector opens Nightframe while the app prepares your catalog. | Swipe the featured banner or open a shelf to browse a full grid of titles. |
-
 ## Features
 
 ### Discover and organize
