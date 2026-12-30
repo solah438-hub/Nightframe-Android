@@ -4,12 +4,12 @@
 function undoAction(label,undo){
   const notice=$('#undo');
   clearTimeout(notice.timer);
-  notice.innerHTML='<span>'+esc(label)+'</span>'+btn('Undo',()=>{
+  Motion.message(notice,'<span>'+esc(label)+'</span>'+btn('Undo',()=>{
     clearTimeout(notice.timer);
-    notice.innerHTML='';
+    Motion.message(notice,'');
     undo();rerender();
-  },'link');
-  notice.timer=setTimeout(()=>{notice.innerHTML=''},6000);
+  },'link'));
+  notice.timer=setTimeout(()=>Motion.message(notice,''),6000);
 }
 function inList(t){
   return list.find(item=>commonId(item)===commonId(t));

@@ -160,7 +160,7 @@ async function refreshSearch(p,delayed){
   const source=p.server?'Jellyfin':p.source||'All';
   const query=p.query||'';
   if(!query&&source==='All'&&!p.genre&&!p.year&&!p.language&&!p.score&&!p.unwatched&&(!p.type||p.type==='multi')){
-    target.innerHTML=recentMarkup()+(!statusInfo.tmdb?connect():'')+guidesMenu();return;
+    Motion.swap(target,recentMarkup()+(!statusInfo.tmdb?connect():'')+guidesMenu());return;
   }
   const id=searchKey(p);
   const saved=searchResults.get(id);
@@ -171,7 +171,7 @@ async function refreshSearch(p,delayed){
   const draw=()=>{
     if(generation!==searchGeneration||current()!==p)return;
     const guide=source==='All'&&/^(marvel|dc|mcu|dceu)$/i.test(query)?guidesMenu():'';
-    target.innerHTML=guide+searchMarkup(p,p.items);
+    Motion.swap(target,guide+searchMarkup(p,p.items));
   };
   draw();
   if(delayed)await new Promise(resolve=>{searchTimer=setTimeout(resolve,320)});

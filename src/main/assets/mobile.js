@@ -36,24 +36,32 @@ function editShelves(){
 function openSheet(title,body,onClose){
   const sheet=$('#sheet');
   if(!sheet)return;
-  if(!sheet.innerHTML)sheet.returnFocus=document.activeElement;
+  const replacing=Boolean(sheet.innerHTML);
+  if(!replacing)sheet.returnFocus=document.activeElement;
+  sheet.closing=false;
   sheet.onClose=onClose;
   sheet.innerHTML=`<button class="sheet-shade" aria-label="Dismiss" ${bind(closeSheet)}></button>
     <div class="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="sheet-title" tabindex="-1"><div class="sheet-handle"></div>
     <div class="setting-heading"><h2 id="sheet-title">${esc(title)}</h2>${btn('Close',closeSheet,'link','26')}</div>${body}</div>`;
   document.body?.classList.add('sheet-open');
-  sheet.querySelector('.sheet-panel')?.focus();
+  Motion.sheetIn(sheet,replacing);
+  sheet.querySelector('.sheet-panel')?.focus({preventScroll:true});
 }
 function closeSheet(notify=true){
   const sheet=$('#sheet');
   if(!sheet?.innerHTML)return false;
+  if(sheet.closing)return true;
+  sheet.closing=true;
   const callback=sheet.onClose;
-  sheet.innerHTML='';sheet.onClose=null;
-  document.body?.classList.remove('sheet-open');
-  if(notify===true){
-    sheet.returnFocus?.focus?.({preventScroll:true});
-    callback?.();
-  }
+  Motion.sheetOut(sheet,()=>{
+    if(!sheet.closing)return;
+    sheet.innerHTML='';sheet.onClose=null;sheet.closing=false;
+    document.body?.classList.remove('sheet-open');
+    if(notify===true){
+      sheet.returnFocus?.focus?.({preventScroll:true});
+      callback?.();
+    }
+  });
   return true;
 }
 document.addEventListener('keydown',e=>{
@@ -122,7 +130,7 @@ function continueShelf(){
     const percent=duration?Math.min(100,Math.round(t.position*100/duration)):0;
     const hint=duration?timeText(duration-t.position)+' left':timeText(t.position)+' watched';
     return `<div class="resume-card"><button class="resume-play" aria-label="${esc('Resume '+nameOf(t))}" ${bind(()=>play(t,t.position))}>
-      <span class="resume-art">${t.episode!=null?episodeImage(t):image(t.back||t.poster)}<span class="resume-icon">${icon('1a')}</span><span class="track" style="width:${percent}%"></span></span>
+      <span class="resume-art" data-art="${esc(key(t))}">${t.episode!=null?episodeImage(t):image(t.back||t.poster)}<span class="resume-icon">${icon('1a')}</span><span class="track" style="width:${percent}%"></span></span>
       <b>${esc(nameOf(t))}</b><small>${esc([t.subtitle,hint].filter(Boolean).join(' · '))}</small></button>
       ${overflow(t,continueMenu)}</div>`;
   }).join('')+'</div></section>';

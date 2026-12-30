@@ -4,7 +4,7 @@ const storage=new Map(),elements={},messages=[];
 const context=vm.createContext({
   console,clearTimeout,setTimeout:()=>{},clearInterval,setInterval:()=>{},
   document:{
-    querySelector:s=>elements[s]??={focus(){},addEventListener(){},querySelector(){return null},querySelectorAll(){return []},classList:{add(){},remove(){}}},
+    querySelector:s=>elements[s]??={dataset:{},focus(){},addEventListener(){},querySelector(){return null},querySelectorAll(){return []},classList:{add(){},remove(){}}},
     documentElement:{dataset:{},style:{setProperty(){}}},addEventListener(){}
   },
   scrollTo(){},scrollY:0,
@@ -31,7 +31,7 @@ const context=vm.createContext({
   },play:data=>messages.push(['play',JSON.parse(data)])}
 });
 const run=code=>vm.runInContext(code,context);
-for(const name of ['guides.js','mobile.js','settings.js','discovery.js','library.js','app.js'])run(fs.readFileSync(path.join(__dirname,'../src/main/assets',name),'utf8'));
+for(const name of ['motion.js','guides.js','mobile.js','settings.js','discovery.js','library.js','app.js'])run(fs.readFileSync(path.join(__dirname,'../src/main/assets',name),'utf8'));
 async function screen(page,re){
   await run('stack=['+JSON.stringify(page)+'];render()');
   assert.match(elements.main.innerHTML,re);

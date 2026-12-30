@@ -24,8 +24,8 @@ function reply(id,error,data){
   if(error)r.reject(new Error(error));else r.resolve(data);
 }
 function toast(msg){
-  clearTimeout(msgTimer);$('#toast').textContent=msg;
-  msgTimer=setTimeout(()=>$('#toast').textContent='',4200);
+  clearTimeout(msgTimer);Motion.message($('#toast'),esc(msg));
+  msgTimer=setTimeout(()=>Motion.message($('#toast'),''),4200);
 }
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function icon(hex){return `<i aria-hidden="true">&#xe0${hex};</i>`}
@@ -40,8 +40,9 @@ document.addEventListener('click',async event=>{
   const el=event.target.closest('[data-action]');
   if(!el||el.disabled)return;
   const fn=handlers.get(+el.dataset.action);if(!fn)return;
+  Motion.rememberTrigger(el);
   el.disabled=true;
-  try{await fn()}catch(e){toast(e.message)}finally{el.disabled=false}
+  try{await fn()}catch(e){toast(e.message)}finally{el.disabled=false;Motion.rememberTrigger(null)}
 });
 document.addEventListener('error',e=>{
   const img=e.target;
@@ -60,12 +61,22 @@ function theme(){
 function wallChanged(){settings.wall=Date.now();theme();render()}
 const current=()=>stack[stack.length-1];
 function go(page,args={},reset=false){
+  const previous=current();
+  const order=['Home','Films','Series','New & Popular','Jellyfin','My Nightframe'];
+  const direction=order.indexOf(page)<order.indexOf(previous.page)?-1:1;
   if(current().page==='Search')resetSearch();else rememberPage();
   if(reset)stack=page==='Home'?[]:[{page:'Home'}];
-  stack.push({page,...args});render();
+  stack.push({page,...args});
+  render(false,page==='Details'?'open':reset?'tab':'forward',reset?direction:1,args.anchor);
 }
-function backPage(){if(closeSheet())return true;if(stack.length<2)return false;stack.pop();render(true);return true}
-function update(args){Object.assign(current(),args);render()}
+function backPage(){
+  if(closeSheet())return true;
+  if(stack.length<2)return false;
+  const leaving=stack.pop();
+  render(true,leaving.page==='Details'?'return':'back',-1,leaving.anchor);
+  return true;
+}
+function update(args){Object.assign(current(),args);render(false,'section',1)}
 function rerender(){rememberPage();render(true)}
 const nav=[['Home','13'],['Films','08'],['Series','12'],['Jellyfin','18'],['My Nightframe','23']];
 function loading(page){
@@ -78,18 +89,31 @@ function loading(page){
     '<div class="skeleton"></div>'.repeat(detail?3:6)+'</div></div></div>';
 }
 function shell(p){
-  $('header').innerHTML=(stack.length>1?`<button aria-label="Back" ${bind(backPage)}>${icon('01')}</button>`:'')+
+  Motion.navigation($('header'),(stack.length>1?`<button aria-label="Back" ${bind(backPage)}>${icon('01')}</button>`:'')+
     `<button class="brand" ${bind(()=>go('Home',{},true))}><img src="Nightframe.png" alt="">Nightframe</button><span class="space"></span>`+
-    [['Search','1f'],['Settings','20']].map(([name,i])=>`<button aria-label="${name}" class="${p.page===name?'accent':''}" ${bind(()=>p.page!==name&&go(name))}>${icon(i)}</button>`).join('');
-  $('nav').innerHTML=nav.filter(([name])=>name!=='Jellyfin'||statusInfo.server)
-    .map(([name,i])=>btn(name==='My Nightframe'?'My List':name,()=>go(name,{},true),p.page===name?'current':'',i)).join('');
+    [['Search','1f'],['Settings','20']].map(([name,i])=>`<button aria-label="${name}" class="${p.page===name?'accent':''}" ${bind(()=>p.page!==name&&go(name))}>${icon(i)}</button>`).join(''));
+  Motion.navigation($('nav'),nav.filter(([name])=>name!=='Jellyfin'||statusInfo.server)
+    .map(([name,i])=>btn(name==='My Nightframe'?'My List':name,()=>go(name,{},true),p.page===name?'current':'',i)).join(''));
 }
-async function render(restore=false){
+async function render(restore=false,mode='refresh',direction=1,anchor=null){
   const p=current(),version=++epoch;
   cancelSearch();
-  clearInterval(timer);closeSheet(false);handlers.clear();$('#undo').innerHTML='';theme();root.dataset.page=p.page;shell(p);
-  scrollTo(0,0);
-  const skeleton=setTimeout(()=>{if(epoch===version)main.innerHTML=loading(p.page)},120);
+  clearInterval(timer);closeSheet(false);handlers.clear();Motion.message($('#undo'),'');theme();
+  let preview=false;
+  const present=html=>{
+    root.dataset.page=p.page;
+    Motion.screen(html,p,restore,mode,direction,anchor,()=>{if(p.hero)showHero(p)});
+    shell(p);
+  };
+  if(mode==='open'&&Motion.enabled()){
+    preview=true;
+    present(detailHero(p.item)+loading('Details'));
+  }
+  const skeleton=setTimeout(()=>{
+    if(epoch===version&&!preview&&mode!=='return'&&mode!=='refresh'){
+      preview=true;present(loading(p.page));
+    }
+  },110);
   try{
     let html;
     switch(p.page){
@@ -104,15 +128,15 @@ async function render(restore=false){
       case 'Shelf':html=await shelf(p);break;
     }
     if(epoch!==version)return;
-    main.innerHTML='<div class="page-content">'+html+'</div>';
-    if(p.hero)showHero(p);
+    if(preview&&mode==='open')Motion.hydrate(html);
+    else if(preview){mode='refresh';present(html)}
+    else present(html);
     if(p.pending)fillShelves(p,version);
     if(p.page==='Search')wireSearch(p,restore);
     if(p.page==='Settings')wireSettings(p);
     if(p.page==='Guide')refreshGuide(p,version);
-    if(restore)restorePage(p);
   }catch(e){
-    if(version===epoch)main.innerHTML=`<h1>${esc(p.page)}</h1><p>${esc(e.message)}</p>`+btn('Retry',()=>render(),'gold','1c')+' '+btn('Settings',()=>go('Settings'));
+    if(version===epoch)present(`<h1>${esc(p.page)}</h1><p>${esc(e.message)}</p>`+btn('Retry',()=>render(),'gold','1c')+' '+btn('Settings',()=>go('Settings')));
   }finally{clearTimeout(skeleton)}
 }
 const key=t=>t.kind+':'+t.id+(t.episode!=null&&t.kind==='tv'?':'+t.season+':'+t.episode:'');
@@ -133,12 +157,12 @@ function episodeImage(t){
   return image(t.back||t.poster,'',t.poster);
 }
 const nameOf=t=>t.title+(t.episode!=null?' · S'+t.season+' E'+t.episode:'');
-const openTitle=t=>go('Details',{item:t});
+const openTitle=t=>go('Details',{item:t,anchor:Motion.origin(t)});
 function card(t){
   const h=playbackHistory(t),pct=h?.done?100:h?.duration?Math.min(100,h.position*100/h.duration):0;
   const episode=t.episode!=null;
   const art=episode?episodeImage(t):image(t.poster||t.back);
-  return `<div class="poster-item${t.lastPlayed?' last-episode':''}" ${bind(()=>posterMenu(t)).replace("data-action","data-poster")}><button class="card" aria-description="Press and hold for options" ${bind(()=>openTitle(t))}><span class="poster${episode?' episode-still':''}">${icon(t.kind==='local'?'10':'08')}${art}
+  return `<div class="poster-item${t.lastPlayed?' last-episode':''}" ${bind(()=>posterMenu(t)).replace("data-action","data-poster")}><button class="card" aria-description="Press and hold for options" ${bind(()=>openTitle(t))}><span data-art="${esc(key(t))}" class="poster${episode?' episode-still':''}">${icon(t.kind==='local'?'10':'08')}${art}
     ${t.kind==='jelly'||t.kind==='download'||t.match?'<span class="badge">'+(t.kind==='download'?'Offline':'Jellyfin')+'</span>':''}
     ${pct?'<span class="track" style="width:'+pct+'%"></span>':''}</span><b>${esc(episode?'E'+t.episode+' · '+(t.subtitle||t.title):nameOf(t))}</b>
     <small>${esc(t.lastPlayed?'Last played':h?.done?'Watched':episode?t.title:t.year||t.kind)}</small></button></div>`;
@@ -206,9 +230,10 @@ function showHero(p){
     el.querySelectorAll('[data-action]').forEach(node=>handlers.delete(+node.dataset.action));
     p.slide=((p.slide||0)+n+items.length)%items.length;
     const t=items[p.slide];
-    el.innerHTML=image(t.back||t.poster||'Arrival.png')+`<article><div class="meta">${esc(meta(t))}</div>
+    el.dataset.art=key(t);
+    Motion.swap(el,image(t.back||t.poster||'Arrival.png')+`<article><div class="meta">${esc(meta(t))}</div>
       <h1>${esc(t.title)}</h1><p>${esc(t.overview)}</p><div class="row">${btn('View details',()=>openTitle(t),'gold','11')}
-      <span class="space"></span>${items.length>1?btn('‹',()=>step(-1),'clean')+(p.slide+1)+' / '+items.length+btn('›',()=>step(1),'clean'):''}</div></article>`;
+      <span class="space"></span>${items.length>1?btn('‹',()=>step(-1),'clean')+(p.slide+1)+' / '+items.length+btn('›',()=>step(1),'clean'):''}</div></article>`,'hero',n||1);
   }
   el.refreshHero=()=>step(0);
   step(0);
@@ -308,7 +333,7 @@ function fillShelves(p,version){
     const slot=$('#shelf-'+shelf.id);
     if(!slot)return;
     slot.className='';
-    slot.innerHTML=shelfContent(shelf);
+    Motion.swap(slot,shelfContent(shelf));
     const options=shelf.items.filter(t=>t.back);
     if(!options.length)return;
     const needsHero=p.hero[0]===welcome;
@@ -449,6 +474,11 @@ function actions(t,series,trailer,p){
     (h?btn('Remove from history',()=>{forget(h);rerender()},'link','26'):'')+'</div>';
   return html;
 }
+function detailHero(t){
+  const backdrop=t.episode!=null?episodeImage(t):image(t.back||t.poster);
+  return `<div class="hero" data-art="${esc(key(t))}" style="min-height:${backdrop?'clamp(234px,40vh,440px)':'150px'}">${backdrop}<article>
+    <div class="meta">${esc(meta(t))}</div><h1>${esc(nameOf(t))}</h1>${t.subtitle?'<h3>'+esc(t.subtitle)+'</h3>':''}</article></div>`;
+}
 async function details(p){
   let t=await unifiedTitle(p.item),cast=[],seasons=[],similar=[],parts=[],trailer,episodes=[];
   const series=(t.kind==='tv'&&t.episode==null)||t.type==='Series';
@@ -491,10 +521,7 @@ async function details(p){
       }
     }
   }
-  const backdrop=t.episode!=null?episodeImage(t):image(t.back||t.poster);
-  let html=`<div class="hero" style="min-height:${backdrop?'clamp(234px,40vh,440px)':'150px'}">${backdrop}<article>
-    <div class="meta">${esc(meta(t))}</div><h1>${esc(nameOf(t))}</h1>${t.subtitle?'<h3>'+esc(t.subtitle)+'</h3>':''}</article></div>
-    <section>${sourceButtons(t)}${actions(t,series,trailer,p)}</section><p>${esc(t.overview)}</p>`;
+  let html=detailHero(t)+`<section>${sourceButtons(t)}${actions(t,series,trailer,p)}</section><p>${esc(t.overview)}</p>`;
   if(cast.length)html+='<p class="muted">Cast · '+esc(cast.join(', '))+'</p>';
   if(series){
     html+='<section><div class="heading"><h2>Episodes</h2>'+btn(settings.episodeGrid?'List':'Grid',()=>{settings.episodeGrid=!settings.episodeGrid;save('settings',settings);rerender()},'link','13')+'</div>'+
@@ -503,7 +530,7 @@ async function details(p){
     for(const episode of episodes)episode.lastPlayed=Boolean(last&&sameEpisode(episode,last));
     html+=seasonProgress(episodes);
     html+=!episodes.length?'<p>No episodes available.</p>':settings.episodeGrid?'<div class="grid episode-grid">'+episodes.map(card).join('')+'</div>':episodes.map(e=>
-      `<button class="episode${e.lastPlayed?' last-episode':''}" ${bind(()=>openTitle(e))}><span class="poster episode-still">${icon('1a')}${episodeImage(e)}</span>
+      `<button class="episode${e.lastPlayed?' last-episode':''}" ${bind(()=>openTitle(e))}><span class="poster episode-still" data-art="${esc(key(e))}">${icon('1a')}${episodeImage(e)}</span>
         <span class="space">${esc(e.episode+'. '+(e.subtitle||e.title))}${watched(e)?' '+icon('03'):''}${e.lastPlayed?' <small class="accent">Last played</small>':''}
         <small class="clamp">${esc(e.overview)}</small></span></button>`).join('');
     html+='</section>';
@@ -555,11 +582,10 @@ async function checkUpdates(manual=false){
 call('status').then(async s=>{
   statusInfo=s;appVersion=s.version||'';
   localStorage.removeItem('catalog');localStorage.removeItem('lastSearch');
-  const splashStart=Date.now();
   if(s.openUpdates)stack.push({page:'Settings'},{page:'Settings',group:'About & Updates'});
   await render();
   warmCatalog();
-  setTimeout(()=>{$('#splash')?.classList.add('splash-finished')},Math.max(0,850-(Date.now()-splashStart)));
+  $('#splash')?.classList.add('splash-finished');
   if(!s.openUpdates)showWhatsNew();
   watchUpdate();
   if(updateTransfer?.state!=='busy'&&Date.now()-read('lastUpdateCheck',0)>86400000)checkUpdates();

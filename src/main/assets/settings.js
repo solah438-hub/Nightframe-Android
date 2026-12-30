@@ -111,8 +111,8 @@ function wireSettings(p){
     input.oninput=()=>{
       const query=normalized(input.value);
       const results=$('#settings-results');
-      results.innerHTML=query?settingsGroup(settingIndex.filter(entry=>normalized(entry.join(' ')).includes(query))
-        .map(([label,group,focus])=>settingRow(label,group,'1f','#617f9d',()=>go('Settings',{group,focus}))).join(''))||'<p>No settings found.</p>':'';
+      Motion.swap(results,query?settingsGroup(settingIndex.filter(entry=>normalized(entry.join(' ')).includes(query))
+        .map(([label,group,focus])=>settingRow(label,group,'1f','#617f9d',()=>go('Settings',{group,focus}))).join(''))||'<p>No settings found.</p>':'');
       const groups=$('#settings-categories');
       if(groups)groups.hidden=Boolean(query);
     };

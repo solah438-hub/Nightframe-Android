@@ -34,7 +34,7 @@ public class PlayerActivity extends Activity {
     private boolean locked,nextDismissed;
     private long nextAt,captionUntil;
     private TrackSelectionParameters captionRestore;
-    private final Runnable hideFeedback=()->{if(feedback!=null)feedback.setVisibility(View.GONE);};
+    private final Runnable hideFeedback=()->NativeMotion.reveal(feedback,false,8);
     private JSONArray markers;
     private JSONObject item;
     private Uri source,sub;
@@ -51,6 +51,7 @@ public class PlayerActivity extends Activity {
     }
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
+        NativeMotion.player(this);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         FrameLayout root=new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
@@ -83,7 +84,7 @@ public class PlayerActivity extends Activity {
         sp.rightMargin=dp(12);sp.topMargin=dp(80);root.addView(skip,sp);
         skip.setBackgroundColor(0xffe8bc78);skip.setTextColor(0xff142022);skip.setAllCaps(false);
         view.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener)visibility->
-            bar.setVisibility(locked?View.GONE:visibility));
+            NativeMotion.reveal(bar,!locked&&visibility==View.VISIBLE,-12));
         buildOverlays(root);
         setContentView(root);
         immersive();
@@ -161,7 +162,7 @@ public class PlayerActivity extends Activity {
             long pos=player.getCurrentPosition(),duration=player.getDuration();
             saveProgress(pos,duration,null);
             if(captionRestore!=null&&pos>=captionUntil)endCaptionReplay();
-            skip.setVisibility(View.GONE);
+            boolean showSkip=false;
             for(int i=0;markers!=null && i<markers.length() && !locked && !isInPictureInPictureMode();i++){
                 JSONObject m=markers.optJSONObject(i);
                 if(m==null)continue;
@@ -169,10 +170,13 @@ public class PlayerActivity extends Activity {
                 long end=m.optLong("EndTicks")/10000;
                 if(("Intro".equals(name)||"Outro".equals(name)||"Credits".equals(name)) &&
                     pos>=m.optLong("StartTicks")/10000 && pos<end){
-                    skipTo=end;skip.setText(name.equals("Intro")?"Skip intro":"Skip credits");
-                    skip.setVisibility(View.VISIBLE);break;
+                    skipTo=end;
+                    String label=name.equals("Intro")?"Skip intro":"Skip credits";
+                    if(!label.contentEquals(skip.getText()))skip.setText(label);
+                    showSkip=true;break;
                 }
             }
+            NativeMotion.reveal(skip,showSkip,-10);
             updateNext(pos,duration);
             main.postDelayed(this,250);
         }
@@ -198,17 +202,17 @@ public class PlayerActivity extends Activity {
     private void setLocked(boolean enabled){
         locked=enabled;touch.cancelTaps();
         view.setUseController(!enabled);
-        bar.setVisibility(enabled?View.GONE:View.VISIBLE);
-        unlock.setVisibility(enabled?View.VISIBLE:View.GONE);
+        NativeMotion.reveal(bar,!enabled,-12);
+        NativeMotion.reveal(unlock,enabled,-12);
         if(enabled){
-            skip.setVisibility(View.GONE);nextPanel.setVisibility(View.GONE);nextAt=0;
+            NativeMotion.reveal(skip,false,-10);NativeMotion.reveal(nextPanel,false,16);nextAt=0;
             showFeedback("Screen locked");
         }else view.showController();
     }
 
     private void showFeedback(String message){
         if(isInPictureInPictureMode())return;
-        feedback.setText(message);feedback.setVisibility(View.VISIBLE);
+        feedback.setText(message);NativeMotion.reveal(feedback,true,8);
         main.removeCallbacks(hideFeedback);main.postDelayed(hideFeedback,750);
     }
 
@@ -247,6 +251,7 @@ public class PlayerActivity extends Activity {
         options.show();
         Window window=options.getWindow();
         window.setGravity(Gravity.BOTTOM);
+        window.setWindowAnimations(R.style.NightframePanelMotion);
         window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
         window.setLayout(WindowManager.LayoutParams.MATCH_PARENT,WindowManager.LayoutParams.WRAP_CONTENT);
     }
@@ -363,7 +368,7 @@ public class PlayerActivity extends Activity {
         LinearLayout actions=new LinearLayout(this);
         Button play=new Button(this);play.setText("Play now");play.setAllCaps(false);play.setOnClickListener(v->playNext());
         Button cancel=new Button(this);cancel.setText("Cancel");cancel.setAllCaps(false);
-        cancel.setOnClickListener(v->{nextDismissed=true;nextAt=0;nextPanel.setVisibility(View.GONE);});
+        cancel.setOnClickListener(v->{nextDismissed=true;nextAt=0;NativeMotion.reveal(nextPanel,false,16);});
         actions.addView(play);actions.addView(cancel);nextPanel.addView(actions);
     }
 
@@ -383,9 +388,9 @@ public class PlayerActivity extends Activity {
         }
         if(!hasCredits&&duration>0&&position>=duration-8000&&position>=duration*.9)credits=true;
         if(!credits||(!ended&&!player.getPlayWhenReady())){
-            nextPanel.setVisibility(View.GONE);nextAt=0;return;
+            NativeMotion.reveal(nextPanel,false,16);nextAt=0;return;
         }
-        nextPanel.setVisibility(View.VISIBLE);
+        NativeMotion.reveal(nextPanel,true,16);
         if(!item.optBoolean("autoplay",true)){nextLabel.setText("Next episode");return;}
         long now=SystemClock.uptimeMillis();
         if(nextAt==0)nextAt=now+8000;
@@ -405,14 +410,20 @@ public class PlayerActivity extends Activity {
             .putExtra("duration",Math.max(0,duration)).putExtra("next",nextEpisode));
     }
 
+    @Override public void finish(){
+        super.finish();
+        NativeMotion.finish(this);
+    }
+
     private void immersive(){
         getWindow().getDecorView().setSystemUiVisibility(5894);
     }
     @Override public void onPictureInPictureModeChanged(boolean mini,Configuration c){
         super.onPictureInPictureModeChanged(mini,c);
         view.setUseController(!mini&&!locked);
-        if(mini){nextPanel.setVisibility(View.GONE);unlock.setVisibility(View.GONE);}
-        else {unlock.setVisibility(locked?View.VISIBLE:View.GONE);immersive();}
+        NativeMotion.reveal(unlock,!mini&&locked,-12);
+        if(mini)NativeMotion.reveal(nextPanel,false,16);
+        else immersive();
     }
     @Override protected void onActivityResult(int req,int code,Intent data){
         super.onActivityResult(req,code,data);

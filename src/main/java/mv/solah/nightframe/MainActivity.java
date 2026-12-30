@@ -267,6 +267,7 @@ public class MainActivity extends Activity {
                     Intent i=new Intent(MainActivity.this,item.has("provider")?WebPlayer.class:PlayerActivity.class);
                     i.putExtra("data",data);
                     startActivityForResult(i,3);
+                    NativeMotion.launch(MainActivity.this);
                 }catch(Exception e){message("Cannot open player.");}
             });
         }

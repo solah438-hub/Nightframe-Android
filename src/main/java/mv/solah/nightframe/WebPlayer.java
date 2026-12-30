@@ -15,6 +15,7 @@ public class WebPlayer extends Activity {
 
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
+        NativeMotion.player(this);
         if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0,this::back);
         root=new FrameLayout(this);
         web=new WebView(this);
@@ -42,7 +43,8 @@ public class WebPlayer extends Activity {
         });
         web.setWebChromeClient(new WebChromeClient(){
             @Override public void onShowCustomView(View v,CustomViewCallback cb){
-                fullscreen=v;callback=cb;root.addView(v);
+                fullscreen=v;callback=cb;v.setVisibility(View.INVISIBLE);root.addView(v);
+                NativeMotion.reveal(v,true,12);
             }
             @Override public void onHideCustomView(){hide();}
         });
@@ -55,9 +57,13 @@ public class WebPlayer extends Activity {
     }
     private void hide(){
         if(fullscreen==null)return;
-        root.removeView(fullscreen);fullscreen=null;
+        View old=fullscreen;
+        fullscreen=null;
         callback.onCustomViewHidden();
+        if(isDestroyed()||!android.animation.ValueAnimator.areAnimatorsEnabled())root.removeView(old);
+        else old.animate().alpha(0).setDuration(165).withEndAction(()->root.removeView(old)).start();
     }
+    @Override public void finish(){super.finish();NativeMotion.finish(this);}
     private void back(){if(fullscreen!=null)hide();else finish();}
     @Override public boolean onKeyUp(int keyCode,KeyEvent event){
         if(Build.VERSION.SDK_INT<33 && keyCode==KeyEvent.KEYCODE_BACK){
