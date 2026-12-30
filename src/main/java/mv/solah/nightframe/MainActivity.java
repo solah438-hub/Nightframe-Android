@@ -18,7 +18,9 @@ public class MainActivity extends Activity {
     static final String ROOT="https://nightframe.invalid/";
     private final ExecutorService pool=Executors.newFixedThreadPool(5);
     private final ExecutorService downloads=Executors.newSingleThreadExecutor();
+    private final ExecutorService cancellation=Executors.newSingleThreadExecutor();
     private Library library;
+    private final ConcurrentHashMap<Integer,Library.Search> searches=new ConcurrentHashMap<>();
     private AppUpdates updates;
     private File pendingUpdate;
     private String pendingBackup;
@@ -130,7 +132,7 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy(){
-        pool.shutdownNow();downloads.shutdownNow();web.destroy();super.onDestroy();
+        cancelRequests();cancellation.shutdown();pool.shutdownNow();downloads.shutdownNow();web.destroy();super.onDestroy();
     }
 
     @Override protected void onSaveInstanceState(Bundle state){
@@ -138,7 +140,44 @@ public class MainActivity extends Activity {
         if(pendingBackup!=null)state.putString("backup",pendingBackup);
     }
 
+    private long bytes(File directory){
+        long total=0;
+        File[] files=directory.listFiles();
+        if(files!=null)for(File file:files)if(file.isFile())total+=file.length();
+        return total;
+    }
+
+    private JSONObject storageInfo() throws JSONException {
+        return new JSONObject().put("downloads",bytes(library.downloads))
+            .put("artwork",bytes(new File(getCacheDir(),"art")))
+            .put("tmdb",bytes(new File(getFilesDir(),"tmdb")))
+            .put("updates",bytes(new File(getFilesDir(),"updates")));
+    }
+
+    private void clearStorage(String category) throws IOException {
+        File directory;
+        switch(category){
+            case "downloads": directory=library.downloads;break;
+            case "artwork": directory=new File(getCacheDir(),"art");break;
+            case "tmdb": library.cache.clear();return;
+            case "updates":
+                if(UpdateService.busy())throw new IOException("Wait for the update download to finish.");
+                updates.clearFiles();return;
+            default: throw new IOException("Unknown storage category.");
+        }
+        File[] files=directory.listFiles();
+        if(files!=null)for(File file:files)if(file.isFile()&&!file.delete())throw new IOException("Could not remove a file.");
+    }
+
+    private void cancelRequests(){
+        for(Library.Search search:searches.values())cancellation.execute(search::cancel);
+        searches.clear();
+    }
+
     private class Bridge {
+        @JavascriptInterface public void cancelSearch(){
+            cancelRequests();
+        }
         @JavascriptInterface public void share(String title){
             main.post(()->startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND)
                 .setType("text/plain").putExtra(Intent.EXTRA_TEXT,title),"Share title")));
@@ -171,10 +210,16 @@ public class MainActivity extends Activity {
                 });
                 return;
             }
-            (op.equals("download")?downloads:pool).execute(()->{
+            boolean searching=op.equals("searchTmdb")||op.equals("searchJelly");
+            Library.Search search=searching?new Library.Search():null;
+            if(searching)searches.put(id,search);
+            (op.equals("download")||op.equals("clearStorage")?downloads:pool).execute(()->{
                 try{
                     JSONObject input=new JSONObject(data), result=new JSONObject();
                     switch(op){
+                        case "searchTmdb": case "searchJelly":
+                            result=library.search(op.equals("searchJelly"),input.getString("path"),search);
+                            break;
                         case "status":
                             result=library.status().put("version",updates.version())
                                 .put("openUpdates",UpdateService.OPEN_UPDATES.equals(getIntent().getAction()));
@@ -188,6 +233,8 @@ public class MainActivity extends Activity {
                         case "delete":
                             if(!library.file(input.getString("id")).delete())throw new IOException("Unable to delete download.");
                             break;
+                        case "storage": result=storageInfo();break;
+                        case "clearStorage": clearStorage(input.getString("category"));break;
                         case "clear":
                             library.cache.clear();
                             File[] files=new File(getCacheDir(),"art").listFiles();
@@ -200,7 +247,7 @@ public class MainActivity extends Activity {
                 }catch(Exception e){
                     String error=e instanceof IOException&&e.getMessage()!=null?e.getMessage():"Check the server address, network and credentials.";
                     js("reply("+id+","+JSONObject.quote(error)+",null)");
-                }
+                } finally {if(searching)searches.remove(id);}
             });
         }
         @JavascriptInterface public void pick(boolean image){

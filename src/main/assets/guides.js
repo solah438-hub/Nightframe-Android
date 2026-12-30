@@ -239,6 +239,22 @@ const guides={
       "kind": "movie"
     }
   ],
+  "Phase Four · Series": [
+    {"title":"WandaVision","year":"2021","id":"85271","kind":"tv"},
+    {"title":"The Falcon and the Winter Soldier","year":"2021","id":"88396","kind":"tv"},
+    {"title":"Loki","year":"2021","id":"84958","kind":"tv"},
+    {"title":"Hawkeye","year":"2021","id":"88329","kind":"tv"},
+    {"title":"Moon Knight","year":"2022","id":"92749","kind":"tv"},
+    {"title":"Ms. Marvel","year":"2022","id":"92782","kind":"tv"},
+    {"title":"She-Hulk: Attorney at Law","year":"2022","id":"92783","kind":"tv"}
+  ],
+  "Phase Five · Series": [
+    {"title":"Secret Invasion","year":"2023","id":"114472","kind":"tv"},
+    {"title":"Echo","year":"2024","id":"122226","kind":"tv"},
+    {"title":"Agatha All Along","year":"2024","id":"138501","kind":"tv"},
+    {"title":"Daredevil: Born Again","year":"2025","id":"202555","kind":"tv"},
+    {"title":"Ironheart","year":"2025","id":"114471","kind":"tv"}
+  ],
   "DC Extended Universe": [
     {
       "title": "Man of Steel",
@@ -331,6 +347,10 @@ const guides={
       "kind": "movie"
     }
   ],
+  "DC Universe · Series": [
+    {"title":"Peacemaker","year":"2022","id":"110492","kind":"tv"},
+    {"title":"Creature Commandos","year":"2024","id":"219543","kind":"tv"}
+  ],
   "DC Universe": [
     {
       "title": "Superman",
@@ -352,3 +372,35 @@ const guides={
     }
   ]
 };
+
+async function refreshGuide(page,version){
+  if(!statusInfo.tmdb)return;
+  const name=page.name;
+  const stamp='guideUpdated-'+name;
+  if(Date.now()-read(stamp,0)<432000000)return;
+  const studio=name==='DC'?'DC Studios':'Marvel Studios';
+  const known=new Set(Object.values(guides).flat().map(commonId));
+  try{
+    const companies=await tmdb('search/company?query='+encodeURIComponent(studio));
+    const company=companies.results.find(c=>c.name===studio);
+    if(!company)return;
+    const today=new Date().toISOString().slice(0,10);
+    const releases=await Promise.all(['movie','tv'].map(async type=>{
+      const date=type==='movie'?'primary_release_date':'first_air_date';
+      const path='discover/'+type+'?with_companies='+company.id+'&sort_by='+date+'.desc&'+date+'.lte='+today+
+        '&'+date+'.gte=2024-01-01&without_genres=99,10767&include_adult=false';
+      const releases=[];
+      for(let index=1;index<=4;index++){
+        const result=await tmdb(path+'&page='+index);
+        releases.push(...result.results.map(v=>({...movie(v,type),date:v.release_date||v.first_air_date})));
+        if(index>=result.total_pages||!result.results.length)break;
+      }
+      return releases;
+    }));
+    const added=combineTitles([...read('guide-'+name,[]),...releases.flat()])
+      .filter(t=>t.date&&t.date<=today&&!known.has(commonId(t))).sort((a,b)=>a.date.localeCompare(b.date));
+    const previous=read('guide-'+name,[]);
+    save('guide-'+name,added);save(stamp,Date.now());
+    if(epoch===version&&JSON.stringify(previous)!==JSON.stringify(added))rerender();
+  }catch(error){/* Keep the bundled and last successful guide offline. */}
+}

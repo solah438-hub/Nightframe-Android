@@ -83,9 +83,12 @@ function timeText(ms){
   return Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
 }
 const playable=t=>t.type!=='Series'&&(t.kind!=='tv'||t.episode!=null);
-const downloaded=t=>t.kind==='download'?t:downloads.find(d=>t.id===d.id||t.match?.id===d.id);
-const watched=t=>find(historyItems,t)?.done||find(historyItems,t.match||t)?.done||
-  (downloaded(t)&&find(historyItems,downloaded(t))?.done)||t.played;
+const downloaded=t=>downloads.find(d=>t.id===d.id||t.match?.id===d.id||
+  t.episode==null&&d.episode==null&&commonId(t)===commonId(d));
+function watched(t){
+  const history=historyItems.find(item=>commonId(item)===commonId(t)||t.match&&playbackKey(item)===playbackKey(t.match));
+  return history?Boolean(history.done):Boolean(t.played||t.match?.played);
+}
 const playbackKey=t=>t.kind==='download'?'jelly:'+t.id:key(t);
 const playbackHistory=t=>historyItems.find(h=>playbackKey(h)===playbackKey(t));
 function resumeAt(t){
@@ -96,15 +99,19 @@ function continueMenu(t){
   openSheet(nameOf(t),'<div class="actions">'+btn('Details',()=>openTitle(t),'','11')+
     btn('Start over',()=>{closeSheet();play(t,0)},'','1e')+
     btn('Remove from Continue Watching',()=>{
-      settings.hiddenResumes={...settings.hiddenResumes,[playbackKey(t)]:true};
+      const id=playbackKey(t);
+      settings.hiddenResumes={...settings.hiddenResumes,[id]:true};
       save('settings',settings);rerender();
+      undoAction('Hidden from Continue Watching',()=>{
+        delete settings.hiddenResumes[id];save('settings',settings);
+      });
     },'','26')+'</div>');
 }
 function continueShelf(){
   const seen=new Set();
   const items=historyItems.filter(t=>{
     if(settings.hiddenResumes?.[playbackKey(t)]||t.done||!t.position||!playable(t)||(t.kind==='jelly'&&!statusInfo.server&&!downloaded(t)))return false;
-    if(t.kind==='download'&&!downloaded({...t,kind:'jelly'}))return false;
+    if(t.kind==='download'&&!downloaded(t))return false;
     const id=playbackKey(t);
     if(seen.has(id))return false;
     seen.add(id);return true;
@@ -147,13 +154,14 @@ document.addEventListener('click',event=>{
 },true);
 
 function posterMenu(t){
-  const saved=find(list,t),done=Boolean(watched(t));
+  const saved=inList(t),done=Boolean(watched(t));
   const item=t.kind==='jelly'?t:t.match;
   const shareId=online(t)?t.id:t.tmdb;
   const link=shareId&&/^\d+$/.test(shareId)
     ?'https://www.themoviedb.org/'+(t.kind==='tv'||t.type==='Series'?'tv':'movie')+'/'+shareId:'';
   let actions=btn(saved?'Remove from My List':'Save to My List',()=>toggle(t),'','1b')+
-    btn(done?'Mark unwatched':'Mark watched',()=>{track({...t,done:!done,position:0});rerender()},'','03');
+    btn(done?'Mark unwatched':'Mark watched',()=>markWatched(t),'','03')+
+    btn('Custom lists',()=>listPicker(t),'','12');
   if(item&&playable(item)&&statusInfo.server&&!downloaded(item))actions+=btn('Download',()=>download(item),'','0a');
   actions+=btn('Share',()=>Device.share(nameOf(t)+(link?'\n'+link:'')),'','0c');
   openSheet(nameOf(t),'<div class="actions">'+actions+'</div>');
@@ -182,10 +190,11 @@ function finishedNext(encoded){
 function replayEnabled(t){return settings.replayCaptions?.[seriesKey(t)||key(t)]??settings.replayDefault??true}
 
 function playbackTarget(t){
-  const selected=settings.playOptions?.[key(t)]?.source;
-  if(selected==='offline')return downloaded(t)||t;
-  if(selected==='jellyfin')return t.match||t;
-  return t;
+  const selected=settings.playOptions?.[commonId(t)]?.source||settings.playOptions?.[key(t)]?.source||t.seriesSource;
+  if(selected==='offline')return downloaded(t)||statusInfo.server&&t.match||t;
+  if(selected==='jellyfin')return statusInfo.server?t.match||t:downloaded(t)||t;
+  if(selected==='default')return t;
+  return downloaded(t)||statusInfo.server&&t.match||t;
 }
 function playbackButton(t){
   const source=playbackTarget(t);
@@ -205,12 +214,11 @@ function sourceLabel(t){
 const audioLanguages=[['','Automatic'],['en','English'],['dv','Dhivehi'],['hi','Hindi'],['ta','Tamil'],
   ['ml','Malayalam'],['ko','Korean'],['ja','Japanese'],['zh','Chinese'],['es','Spanish'],['fr','French']];
 async function playbackSheet(t){
-  const options=settings.playOptions?.[key(t)]||{};
-  const available=[['default',sourceLabel(t)]];
-  if(t.match)available.push(['jellyfin','Jellyfin']);
-  if(t.kind!=='download'&&downloaded(t))available.push(['offline','Downloaded']);
+  const options=settings.playOptions?.[commonId(t)]||settings.playOptions?.[key(t)]||{};
+  const available=sourceChoices(t);
   const target=playbackTarget(t),page=current();
-  const sourceOptions=available.some(([id])=>id===options.source)?options.source:'default';
+  const sourceOptions=target.kind==='download'&&t.kind!=='download'?'offline':
+    target.kind==='jelly'&&t.match?'jellyfin':'default';
   const show=(editions=[])=>{
     if(current()!==page)return;
     const form=`<div class="play-options"><label>Source${select('play-source',available,sourceOptions)}</label>
@@ -221,18 +229,18 @@ async function playbackSheet(t){
       <label>Replay 10 seconds with captions${select('caption-replay',[['on','On'],['off','Off']],replayEnabled(t)?'on':'off')}</label></div>`;
     openSheet('Playback options',form+btn('Apply',()=>{
       const source=$('#play-source').value;
-      settings.playOptions={...settings.playOptions,[key(t)]:{
+      settings.playOptions={...settings.playOptions,[commonId(t)]:{
         source,edition:source===sourceOptions?$('#edition')?.value||'':'',provider:+($('#provider')?.value??options.provider??settings.provider),
         audio:$('#audio-language').value,subtitles:$('#subtitle-language').value
       }};
       settings.replayCaptions={...settings.replayCaptions,[seriesKey(t)||key(t)]:$('#caption-replay').value==='on'};
       const selected=playbackTarget(t);
       if(key(selected)!==key(t)){
-        settings.playOptions[key(selected)]={...settings.playOptions[key(t)],source:'default'};
+        settings.playOptions[key(selected)]={...settings.playOptions[commonId(t)],source:'default'};
         settings.replayCaptions[seriesKey(selected)||key(selected)]=settings.replayCaptions[seriesKey(t)||key(t)];
       }
       save('settings',settings);
-      if(source!==sourceOptions&&selected.kind==='jelly')return playbackSheet(t);
+      if(source!==sourceOptions)return playbackSheet(t);
       rerender();
     },'gold','03'));
   };
@@ -260,7 +268,8 @@ function cleanBackupTitle(item){
   return title;
 }
 function backupSnapshot(){
-  return {format:'nightframe-android',version:1,
+  return {format:'nightframe-android',version:1,createdAt:new Date().toISOString(),
+    customLists:customLists.map(l=>({name:l.name,items:l.items.map(cleanBackupTitle).filter(Boolean)})),
     list:list.map(cleanBackupTitle).filter(Boolean),history:historyItems.map(cleanBackupTitle).filter(Boolean),
     preferences:safePreferences(Object.fromEntries(backupSettings.filter(k=>settings[k]!==undefined).map(k=>[k,settings[k]])))};
 }
@@ -299,20 +308,42 @@ function backupRestored(raw){
       const seen=new Set();
       return [...active,...restored].filter(t=>{const id=key(t);if(seen.has(id))return false;seen.add(id);return true}).slice(0,limit);
     };
-    openSheet('Restore Nightframe',`<p>Merge ${saved.length} saved titles and ${history.length} history entries with this device and apply the backed-up preferences?</p>`+
-      btn('Restore',()=>{
-        list=merge(list,saved,1000);historyItems=merge(historyItems,history,150);
-        Object.assign(settings,prefs);
-        save('list',list);save('history',historyItems);save('settings',settings);
+    const groups=Array.isArray(data.customLists)?data.customLists.slice(0,100).filter(l=>l&&typeof l.name==='string'&&Array.isArray(l.items)).map(l=>({
+      name:l.name.trim().slice(0,45),items:l.items.slice(0,1000).map(cleanBackupTitle).filter(Boolean)
+    })).filter(l=>l.name):[];
+    const changed=Object.keys(prefs).filter(k=>JSON.stringify(settings[k])!==JSON.stringify(prefs[k]));
+    const labels={theme:'Theme',rotate:'Hero rotation',global:'Jellyfin search',provider:'Default player',sources:'Preferred players',
+      shelves:'Home shelves',autoplay:'Autoplay',replayDefault:'Caption replay',replayCaptions:'Caption overrides',
+      playOptions:'Playback options',episodeGrid:'Episode layout',personalMedia:'Personal media'};
+    const stamp=new Date(data.createdAt);
+    const date=Number.isFinite(stamp.getTime())?stamp.toLocaleString():'Date unavailable';
+    const check=(id,text)=>`<label class="search-check"><input id="${id}" type="checkbox" checked> ${esc(text)}</label>`;
+    openSheet('Restore Nightframe','<p>'+esc(date)+'</p>'+
+      check('restore-lists',saved.length+' My List titles · '+groups.length+' custom lists')+
+      check('restore-history',history.length+' history entries')+
+      check('restore-prefs',changed.length+' preference changes')+
+      '<p class="muted">'+esc(changed.map(k=>labels[k]||k).join(', ')||'Preferences already match.')+'</p>'+
+      btn('Restore selected',()=>{
+        if(!$('#restore-lists').checked&&!$('#restore-history').checked&&!$('#restore-prefs').checked)return toast('Select what to restore.');
+        if($('#restore-lists').checked){
+          list=merge(list,saved,1000);
+          for(const group of groups){
+            const existing=customLists.find(l=>normalized(l.name)===normalized(group.name));
+            if(existing)existing.items=merge(existing.items,group.items,1000);else customLists.push(group);
+          }
+          save('list',list);save('customLists',customLists);
+        }
+        if($('#restore-history').checked){historyItems=merge(historyItems,history,150);save('history',historyItems)}
+        if($('#restore-prefs').checked){Object.assign(settings,prefs);save('settings',settings)}
         toast('Backup restored');rerender();
       },'gold','03'));
   }catch(e){toast('This file is not a supported Nightframe backup.')}
 }
 
 function showWhatsNew(){
-  if(appVersion!=='1.3.0'||read('seenVersion','')===appVersion)return;
+  if(appVersion!=='1.4.0'||read('seenVersion','')===appVersion)return;
   const dismiss=()=>save('seenVersion',appVersion);
   openSheet('What’s new in '+appVersion,
-    '<ul class="release-list"><li>Swipe featured titles and save your episode layout across shows.</li><li>Manage Home shelves and personal media in Settings.</li><li>Browse with a five-day TMDB cache and download updates in the background.</li></ul>'+
+    '<ul class="release-list"><li>Start browsing as shelves load and search as you type.</li><li>Organize custom lists and track your next episode or franchise title.</li><li>Search Settings, inspect storage and choose what to restore.</li></ul>'+
     btn('Done',closeSheet,'gold','03'),dismiss);
 }

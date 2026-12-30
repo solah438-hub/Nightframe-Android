@@ -94,6 +94,20 @@ section{margin-top:25px}
 .skeleton-posters .skeleton{aspect-ratio:2/3;min-height:120px}
 .loading-detail .skeleton-posters .skeleton{aspect-ratio:auto;min-height:44px}
 
+.season-summary{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:12px 0;color:var(--gold)}
+.season-summary progress{flex:1;min-width:55px;accent-color:var(--gold);height:7px}
+.guide-entry{display:flex;align-items:center;gap:8px;border-bottom:1px solid #ffffff18}
+.guide-entry .episode{border:0;flex:1;min-width:0}
+.guide-entry>button:last-child{flex:none;font-size:12px}
+.last-episode{background:#e8bc7814;box-shadow:inset 3px 0 var(--gold);padding-left:10px;border-radius:8px}
+.poster-item.last-episode{padding:5px;box-shadow:inset 0 0 0 2px var(--gold)}
+.source-options{margin-bottom:14px}
+#settings-query{border-radius:18px;background:#222225;margin-bottom:20px}
+#undo:not(:empty){position:fixed;z-index:34;bottom:80px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:16px;
+  padding:6px 16px;border-radius:14px;width:max-content;max-width:92vw;background:#25272a;box-shadow:0 4px 20px #0008}
+#undo button{min-height:44px;flex:none}
+.pending-shelf{min-height:138px;margin:25px 0}
+#results .actions button{max-width:100%;overflow-wrap:anywhere}
 
 @keyframes shimmer{from{transform:translateX(-110%)}to{transform:translateX(110%)}}
 

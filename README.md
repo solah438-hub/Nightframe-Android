@@ -17,7 +17,9 @@
 ### Discover and organize
 
 - **Home and catalog** bring together TMDB films, series, new releases and Jellyfin shelves. Open **Settings → Home screen → Edit shelves** to pin, reorder or hide rows.
-- **Search** across TMDB, Jellyfin and downloads. Filter by format, year, genre, language, rating and watch status. Open the Marvel and DC guides for films in release order.
+- **Search** across TMDB, Jellyfin and downloads as you type. Filter by format, year, genre, language, rating and watch status. Leaving Search clears the query and filters. Recent queries remain available as shortcuts.
+- **Marvel and DC guides** track watched titles and highlight the next unwatched entry. With TMDB connected, the guides check for new studio releases and keep the last successful results offline.
+- **Custom lists** let you group titles in My List. Press and hold a poster or open its details to add it to a named list.
 - **My Nightframe** keeps My List, Continue Watching, Downloads and Watch History together. Tap a landscape card to resume or press and hold a poster to see its actions.
 
 ### Play and personalize
@@ -42,15 +44,15 @@ If you installed the original debug test APK, export any media you need before s
 - **Local files** are available from My List. Turn on **Settings → Home screen → Personal media** to show shortcuts on Home.
 - **Downloads** are stored on your device. Open a Jellyfin title and select **Download** to save it for offline playback.
 
-Nightframe prepares the initial TMDB shelves on first launch with a connected account. Catalog responses and artwork are stored for five days. Use **Settings → About & Updates → Clear cache** to refresh manually.
+Home opens as soon as a shelf is ready. The remaining shelves load independently. Catalog responses and artwork are stored for five days. Open **Settings → Storage** to review and clear downloads, artwork, TMDB data or update files separately.
 
 ## Update
 
 Nightframe checks the mobile GitHub repository on launch, at most once a day after a successful check. Open **Settings → About & Updates → Check for updates** to check immediately. Select **Download update** to start a background transfer. After verification, select **Install update** and confirm in Android. You can return through the notification when notifications are enabled.
 
-Use **Settings → About & Updates → Backup and restore** to move lists, viewing history, and preferences to another phone. A backup contains no credentials or downloaded video files.
+Use **Settings → About & Updates** to export a backup or preview a restore. Choose which lists, viewing history and preferences to restore. A backup contains no credentials or downloaded video files.
 
-The app checks the GitHub asset digest, package ID, version and signing certificate before handing the APK to Android's installer.
+When a download is interrupted, retry to resume from the saved partial file if the server supports byte ranges. Nightframe checks the GitHub asset digest, package ID, version and signing certificate before handing the APK to Android's installer.
 
 ## Build and release
 

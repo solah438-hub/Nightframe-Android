@@ -23,8 +23,12 @@ public final class UpdateService extends Service {
         } catch (Exception error) { return "null"; }
     }
 
+    static boolean busy() {
+        return transfer!=null && transfer.contains("\"state\":\"busy\"");
+    }
+
     static void start(Activity activity, AppUpdates updates) throws Exception {
-        if (transfer != null && "busy".equals(new JSONObject(transfer).optString("state"))) return;
+        if (busy()) return;
         JSONObject info = updates.downloadInfo().put("state", "busy").put("bytes", 0);
         transfer = info.toString();
         try {

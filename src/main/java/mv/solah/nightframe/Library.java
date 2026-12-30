@@ -69,7 +69,26 @@ final class Library {
             .put("user",jelly.optString("user")).put("account",jelly.optString("account"));
     }
 
+    static final class Search {
+        private volatile HttpURLConnection connection;
+        private volatile boolean cancelled;
+
+        void cancel() {
+            cancelled=true;
+            HttpURLConnection active=connection;
+            if(active!=null)active.disconnect();
+        }
+        void attach(HttpURLConnection active) throws IOException {
+            connection=active;
+            if(cancelled){active.disconnect();throw new IOException("Search cancelled.");}
+        }
+    }
+
     private static HttpURLConnection open(String address,String auth,JSONObject body) throws Exception {
+        return open(address,auth,body,null);
+    }
+
+    private static HttpURLConnection open(String address,String auth,JSONObject body,Search search) throws Exception {
         HttpURLConnection c = (HttpURLConnection)new URL(address).openConnection();
         c.setConnectTimeout(10000);
         c.setReadTimeout(25000);
@@ -80,6 +99,7 @@ final class Library {
             c.setRequestProperty("Content-Type","application/json");
             try(OutputStream out=c.getOutputStream()){out.write(body.toString().getBytes(StandardCharsets.UTF_8));}
         }
+        if(search!=null)search.attach(c);
         int code=c.getResponseCode();
         if (code<200 || code>=300) {
             c.disconnect();
@@ -104,10 +124,24 @@ final class Library {
     }
 
     private JSONObject catalog(String path,String credential) throws Exception {
+        return catalog(path,credential,null);
+    }
+
+    private JSONObject catalog(String path,String credential,Search search) throws Exception {
         if(credential.isEmpty())throw new IOException("Connect TMDB in Settings.");
         boolean legacy = credential.matches("[a-fA-F0-9]{32}");
         return json(open(API+path+(legacy?(path.contains("?")?"&":"?")+"api_key="+credential:""),
-            legacy?null:"Bearer "+credential,null));
+            legacy?null:"Bearer "+credential,null,search));
+    }
+
+    JSONObject search(boolean server,String path,Search search) throws Exception {
+        if(search.cancelled)throw new IOException("Search cancelled.");
+        if(server){
+            if(server().isEmpty())throw new IOException("Connect Jellyfin in Settings.");
+            return json(open(server()+path,auth(),null,search));
+        }
+        if(tmdb.isEmpty())throw new IOException("Connect TMDB in Settings.");
+        return cache.get(path,()->catalog(path,tmdb,search));
     }
 
     String auth() { return client+", Token=\""+jelly.optString("token")+"\""; }

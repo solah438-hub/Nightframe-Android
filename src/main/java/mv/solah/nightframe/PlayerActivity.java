@@ -25,6 +25,7 @@ public class PlayerActivity extends Activity {
     private ExoPlayer player;
     private PlayerView view;
     private LinearLayout bar;
+    private Dialog options;
     private Button skip,unlock;
     private TextView feedback,nextLabel;
     private LinearLayout nextPanel;
@@ -45,7 +46,7 @@ public class PlayerActivity extends Activity {
         b.setText(text);b.setTextColor(0xffe8bc78);b.setAllCaps(false);b.setTextSize(14);
         b.setBackgroundColor(0xbb111111);b.setMinWidth(0);b.setMinimumWidth(0);b.setPadding(dp(14),0,dp(14),0);
         b.setOnClickListener(click);
-        bar.addView(b,-2,dp(48));
+        bar.addView(b,new LinearLayout.LayoutParams(0,dp(48),1));
         return b;
     }
     @Override protected void onCreate(Bundle state){
@@ -69,35 +70,26 @@ public class PlayerActivity extends Activity {
             }
         });
         bar=new LinearLayout(this);
-        HorizontalScrollView scroll=new HorizontalScrollView(this);
-        scroll.addView(bar);
         FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-1,-2,Gravity.TOP);
-        lp.topMargin=dp(25);lp.leftMargin=dp(10);
-        root.addView(scroll,lp);
-        button("‹  Back",v->finish());
-        button("−10 s",v->seekBy(-10000));
-        button("+10 s",v->seekBy(10000));
+        lp.topMargin=dp(25);lp.leftMargin=dp(10);lp.rightMargin=dp(10);
+        root.addView(bar,lp);
+        button("‹ Back",v->finish());
+        button("Captions",v->captionMenu());
         button("Lock",v->setLocked(true));
-        Button replay=button("Replay + captions",v->replayWithCaptions());
-        button("Brightness / volume",v->adjustmentDialog());
-        button("Subtitles +",v->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
-            .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),1));
-        if(getPackageManager().hasSystemFeature("android.software.picture_in_picture"))
-            button("Mini",v->enterPictureInPictureMode(new PictureInPictureParams.Builder().build()));
-        button("Fit / Fill",v->view.setResizeMode(view.getResizeMode()==RESIZE_MODE_FIT?RESIZE_MODE_ZOOM:RESIZE_MODE_FIT));
+        button("More",v->playerOptions());
         skip=new Button(this);skip.setVisibility(View.GONE);
         skip.setOnClickListener(v->player.seekTo(skipTo));
         FrameLayout.LayoutParams sp=new FrameLayout.LayoutParams(-2,-2,Gravity.END|Gravity.TOP);
         sp.rightMargin=dp(12);sp.topMargin=dp(80);root.addView(skip,sp);
         skip.setBackgroundColor(0xffe8bc78);skip.setTextColor(0xff142022);skip.setAllCaps(false);
         view.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener)visibility->
-            scroll.setVisibility(locked?View.GONE:visibility));
+            bar.setVisibility(locked?View.GONE:visibility));
         buildOverlays(root);
         setContentView(root);
         immersive();
         try{
             item=new JSONObject(getIntent().getStringExtra("data"));
-            if(!item.optBoolean("replayCaptions",true))replay.setVisibility(View.GONE);
+
             Library library=new Library(this);
             DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory();
             String id=item.getString("id");
@@ -206,7 +198,7 @@ public class PlayerActivity extends Activity {
     private void setLocked(boolean enabled){
         locked=enabled;touch.cancelTaps();
         view.setUseController(!enabled);
-        ((View)bar.getParent()).setVisibility(enabled?View.GONE:View.VISIBLE);
+        bar.setVisibility(enabled?View.GONE:View.VISIBLE);
         unlock.setVisibility(enabled?View.VISIBLE:View.GONE);
         if(enabled){
             skip.setVisibility(View.GONE);nextPanel.setVisibility(View.GONE);nextAt=0;
@@ -226,6 +218,75 @@ public class PlayerActivity extends Activity {
         long target=Math.max(0,player.getCurrentPosition()+offset);
         if(player.getDuration()>0)target=Math.min(target,player.getDuration());
         player.seekTo(target);
+    }
+
+    private void addOption(LinearLayout panel,String label,View.OnClickListener action){
+        Button entry=new Button(this);
+        entry.setText(label);entry.setTextColor(Color.WHITE);entry.setTextSize(16);
+        entry.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);entry.setAllCaps(false);
+        entry.setBackgroundColor(Color.TRANSPARENT);entry.setPadding(dp(18),0,dp(18),0);
+        entry.setOnClickListener(v->{options.dismiss();action.onClick(v);});
+        panel.addView(entry,-1,dp(49));
+    }
+
+    private LinearLayout sheet(String title){
+        options=new Dialog(this);
+        options.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel=new LinearLayout(this);
+        panel.setBackgroundColor(0xff181d21);panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(10),dp(14),dp(10),dp(18));
+        TextView heading=new TextView(this);
+        heading.setText(title);heading.setTextSize(20);heading.setTextColor(0xffe8bc78);
+        heading.setPadding(dp(18),0,dp(18),dp(10));panel.addView(heading);
+        ScrollView scroll=new ScrollView(this);scroll.addView(panel);
+        options.setContentView(scroll);
+        return panel;
+    }
+
+    private void showOptions(){
+        options.show();
+        Window window=options.getWindow();
+        window.setGravity(Gravity.BOTTOM);
+        window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        window.setLayout(WindowManager.LayoutParams.MATCH_PARENT,WindowManager.LayoutParams.WRAP_CONTENT);
+    }
+
+    private void playerOptions(){
+        LinearLayout panel=sheet("Playback");
+        if(item.optBoolean("replayCaptions",true))addOption(panel,"Replay 10 seconds with captions",v->replayWithCaptions());
+        addOption(panel,"Brightness and volume",v->adjustmentDialog());
+        addOption(panel,"Fit / Fill",v->view.setResizeMode(view.getResizeMode()==RESIZE_MODE_FIT?RESIZE_MODE_ZOOM:RESIZE_MODE_FIT));
+        if(getPackageManager().hasSystemFeature("android.software.picture_in_picture"))
+            addOption(panel,"Picture-in-picture",v->enterPictureInPictureMode(new PictureInPictureParams.Builder().build()));
+        showOptions();
+    }
+
+    private void captionMenu(){
+        LinearLayout panel=sheet("Captions");
+        addOption(panel,"Off",v->{
+            endCaptionReplay();
+            player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT,true).build());
+        });
+        for(Tracks.Group group:player.getCurrentTracks().getGroups()){
+            if(group.getType()!=C.TRACK_TYPE_TEXT)continue;
+            for(int i=0;i<group.length;i++){
+                if(!group.isTrackSupported(i))continue;
+                int index=i;
+                Format format=group.getTrackFormat(i);
+                String label=format.label!=null?format.label:format.language!=null?
+                    Locale.forLanguageTag(format.language).getDisplayLanguage():"Track "+(i+1);
+                addOption(panel,(group.isTrackSelected(i)?"✓  ":"")+label,v->{
+                    endCaptionReplay();
+                    player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT,false)
+                        .setOverrideForType(new TrackSelectionOverride(group.getMediaTrackGroup(),index)).build());
+                });
+            }
+        }
+        addOption(panel,"Choose subtitle file",v->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),1));
+        showOptions();
     }
 
     private void adjustmentDialog(){
@@ -356,7 +417,10 @@ public class PlayerActivity extends Activity {
     @Override protected void onActivityResult(int req,int code,Intent data){
         super.onActivityResult(req,code,data);
         if(req==1 && player!=null && code==RESULT_OK && data!=null && data.getData()!=null){
-            endCaptionReplay();sub=data.getData();prepare(player.getCurrentPosition());
+            endCaptionReplay();sub=data.getData();
+            player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+                .clearOverridesOfType(C.TRACK_TYPE_TEXT).setTrackTypeDisabled(C.TRACK_TYPE_TEXT,false).build());
+            prepare(player.getCurrentPosition());
         }
     }
     @Override protected void onStop(){
@@ -365,6 +429,7 @@ public class PlayerActivity extends Activity {
     }
     @Override protected void onStart(){super.onStart();if(playing && player!=null)player.play();}
     @Override protected void onDestroy(){
+        if(options!=null)options.dismiss();
         main.removeCallbacksAndMessages(null);worker.shutdownNow();
         if(player!=null){view.setPlayer(null);player.release();player=null;}
         super.onDestroy();

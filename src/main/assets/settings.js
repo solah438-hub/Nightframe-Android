@@ -44,6 +44,7 @@ function updateSettings(){
     available?'Update available':updateInfo?.state==='current'?'You’re up to date.':
     updateInfo?.state==='none'?'No release is published yet.':'Check GitHub for a new version.';
   return `<div class="panel"><div class="setting-heading"><h2>App updates</h2><span class="connection">Installed v${esc(appVersion)}</span></div>
+    <p class="muted">Last successful check · ${read('lastUpdateCheck',0)?esc(new Date(read('lastUpdateCheck',0)).toLocaleString()):'Never'}</p>
     <p>${status}${version?' · v'+esc(version):''}${size?' · '+(size/1048576).toFixed(1)+' MB':''}</p>
     ${available&&updateInfo.notes?'<p class="release-notes">'+esc(updateInfo.notes)+'</p>':''}
     ${state==='busy'?'<div class="update-track" role="progressbar" aria-label="Update download" aria-valuemin="0" aria-valuemax="100"><span id="update-progress"></span></div><p id="update-progress-text" role="status">Starting download…</p>':''}
@@ -86,6 +87,75 @@ function settingSwitch(title,description,key,defaultValue=true){
     settings[key]=!enabled;save('settings',settings);rerender();
   })}><span class="space">${esc(title)}<small>${esc(description)}</small></span><span class="setting-switch"></span></button>`;
 }
+const settingIndex=[
+  ['TMDB','Connections','TMDB','key api connection'],
+  ['Jellyfin','Connections','Jellyfin','server login'],
+  ['Include Jellyfin in search','Connections','Include Jellyfin','global search'],
+  ['Replay with captions','Playback','Replay with captions','subtitles cc captions replay'],
+  ['Episode grid','Playback','Episode grid','series layout'],
+  ['Default web player','Playback','Default web player','provider playback'],
+  ['Offline downloads','Downloads','Offline downloads','downloads saved'],
+  ['Edit shelves','Home screen','Edit shelves','home shelves'],
+  ['Personal media','Home screen','Personal media','local files'],
+  ['Rotate featured titles','Home screen','Rotate featured','banner hero'],
+  ['Theme','Appearance','Theme','dark color'],
+  ['Background','Appearance','Background','wallpaper'],
+  ['Storage and cache','Storage','Storage','cache tmdb artwork downloads space'],
+  ['App updates','About & Updates','App updates','update release version'],
+  ['Export backup','About & Updates','Export backup','backup save'],
+  ['Restore backup','About & Updates','Restore backup','restore import']
+];
+function wireSettings(p){
+  if(!p.group){
+    const input=$('#settings-query');
+    input.oninput=()=>{
+      const query=normalized(input.value);
+      const results=$('#settings-results');
+      results.innerHTML=query?settingsGroup(settingIndex.filter(entry=>normalized(entry.join(' ')).includes(query))
+        .map(([label,group,focus])=>settingRow(label,group,'1f','#617f9d',()=>go('Settings',{group,focus}))).join(''))||'<p>No settings found.</p>':'';
+      const groups=$('#settings-categories');
+      if(groups)groups.hidden=Boolean(query);
+    };
+  }else if(p.group==='Storage')loadStorage(p);
+  if(p.focus){
+    const control=[...main.querySelectorAll('button,h2,h1')].find(el=>el.textContent.includes(p.focus));
+    control?.scrollIntoView({block:'center'});
+    control?.focus({preventScroll:true});
+    delete p.focus;
+  }
+}
+function storageSize(bytes){
+  if(bytes<1024)return bytes+' B';
+  if(bytes<1048576)return (bytes/1024).toFixed(1)+' KB';
+  if(bytes<1073741824)return (bytes/1048576).toFixed(1)+' MB';
+  return (bytes/1073741824).toFixed(2)+' GB';
+}
+async function loadStorage(page){
+  const view=$('#storage-info');
+  try{
+    const data=await call('storage');
+    if(current()!==page)return;
+    const categories=[['downloads','Downloads'],['artwork','Artwork'],['tmdb','TMDB data'],['updates','Update files']];
+    view.innerHTML=settingsGroup(categories.map(([id,title])=>settingRow(title,storageSize(data[id]),'10','#617f9d',()=>{
+      if(!data[id])return toast('This category is empty.');
+      if(id==='downloads'&&running.size)return toast('Wait for active downloads to finish.');
+      openSheet('Clear '+title+'?',(id==='downloads'?'<p>This removes all saved videos from this phone.</p>':'')+
+        btn('Clear '+title,async()=>{
+          await call('clearStorage',{category:id});
+          if(id==='downloads'){
+            downloads=[];save('downloads',downloads);searchResults.clear();
+            const keepTitle=t=>t.kind==='download'?{...t,kind:'jelly'}:t;
+            list=list.map(keepTitle);save('list',list);
+            historyItems=historyItems.map(keepTitle);save('history',historyItems);
+            customLists.forEach(l=>{l.items=l.items.map(keepTitle)});save('customLists',customLists);
+          }
+          if(id==='tmdb'){localStorage.removeItem('catalogBuilt');localStorage.removeItem('searchPreview');searchResults.clear()}
+          if(id==='updates')watchUpdate();
+          closeSheet();loadStorage(page);
+        },'gold','26'));
+    })).join(''));
+  }catch(error){view.textContent=error.message}
+}
 const settingsGroup=contents=>'<div class="settings-group">'+contents+'</div>';
 function preferences(){
   const group=current().group;
@@ -93,15 +163,17 @@ function preferences(){
   if(!group){
     const row=(name,hint,glyph,color)=>settingRow(name,hint,glyph,color,()=>go('Settings',{group:name}));
     const services=[statusInfo.tmdb?'TMDB':'',statusInfo.server?'Jellyfin':''].filter(Boolean).join(', ');
-    return header+settingsGroup(
+    return header+'<input id="settings-query" type="search" aria-label="Search settings" placeholder="Search settings"><div id="settings-results"></div><div id="settings-categories">'+settingsGroup(
       row('Connections',services?services+' connected':'TMDB, Jellyfin','18','#3385ec')+
       row('Playback','Subtitles, replay, web player','1a','#8d65dc')+
       row('Downloads',downloads.length+' saved on this device','0a','#299c83')
     )+settingsGroup(
       row('Home screen','Edit shelves, personal media, featured titles','13','#e49739')+
       row('Appearance','Theme, background','17','#bc6097')
-    )+settingsGroup(row('About & Updates','Version '+appVersion+', backup and restore','11','#617f9d'));
+    )+settingsGroup(row('Storage','Downloads, artwork, TMDB data and updates','10','#299c83')+
+      row('About & Updates','Version '+appVersion+', backup and restore','11','#617f9d'))+'</div>';
   }
+  if(group==='Storage')return header+'<div id="storage-info" role="status">Checking storage…</div>';
   if(group==='Connections')return header+tmdbSettings(statusInfo.tmdb)+jellyfinSettings()+
     settingsGroup(settingSwitch('Include Jellyfin in search','Search your server alongside TMDB','global'));
   if(group==='Home screen')return header+settingsGroup(
@@ -120,9 +192,7 @@ function preferences(){
   if(group==='About & Updates')return header+updateSettings()+settingsGroup(
     settingRow('Export backup','Lists, viewing history and preferences','0a','#299c83',()=>Device.backup(true,JSON.stringify(backupSnapshot())))+
     settingRow('Restore backup','Merge a saved Nightframe file','10','#3385ec',()=>Device.backup(false,''))+
-    settingRow('Clear cache','Remove artwork and TMDB data','1c','#617f9d',async()=>{
-      await call('clear');cache.clear();localStorage.removeItem('catalogBuilt');toast('Cache cleared');
-    }));
+    settingRow('Storage and cache','Review and clear each category','1c','#617f9d',()=>go('Settings',{group:'Storage'})));
   return header+settingsGroup(
     settingSwitch('Replay with captions','Show captions during a 10-second replay','replayDefault')+
     settingSwitch('Episode grid','Use a grid for every series','episodeGrid',false)+

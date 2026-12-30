@@ -33,6 +33,11 @@ final class AppUpdates {
         this.context = context;
         flags = Build.VERSION.SDK_INT >= 28 ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
         installed = context.getPackageManager().getPackageInfo(context.getPackageName(), flags);
+        String previous = saved().getString("tag", "");
+        if (!previous.isEmpty() && !newer(previous, version())) {
+            apkFile().delete();
+            saved().edit().clear().apply();
+        }
     }
 
     String version() { return installed.versionName; }
@@ -93,7 +98,7 @@ final class AppUpdates {
     }
 
     private File apkFile() {
-        return new File(new File(context.getCacheDir(), "updates"), ASSET);
+        return new File(new File(context.getFilesDir(), "updates"), ASSET);
     }
 
     JSONObject readyInfo() throws JSONException {
@@ -114,24 +119,44 @@ final class AppUpdates {
     synchronized File download(Progress progress) throws Exception {
         Release release = available;
         if (release == null) throw new IOException("Check for updates first.");
-        File directory = new File(context.getCacheDir(), "updates");
+        File directory = apkFile().getParentFile();
         if (!directory.isDirectory() && !directory.mkdirs()) throw new IOException("Could not create update storage.");
         File apk = new File(directory, ASSET);
-        File partial = new File(directory, ASSET + ".part");
-        try {
-            HttpURLConnection connection = downloadConnection(release.url);
-            try (InputStream in = connection.getInputStream(); FileOutputStream out = new FileOutputStream(partial)) {
-                transfer(in, out, release.size, progress);
+        File partial = new File(directory, release.sha256 + ".partial.apk");
+        File[] leftovers = directory.listFiles();
+        if (leftovers != null) for (File file : leftovers) {
+            if (file.getName().endsWith(".partial.apk") && !file.equals(partial)) file.delete();
+        }
+        long offset = partial.length();
+        if (offset > release.size) {partial.delete();offset=0;}
+        if (offset < release.size) {
+            HttpURLConnection connection = downloadConnection(release.url, offset, release.size);
+            try {
+                boolean append = connection.getResponseCode() == 206;
+                long start = append ? offset : 0;
+                progress.report(start, release.size);
+                try (InputStream in = connection.getInputStream(); FileOutputStream out = new FileOutputStream(partial, append)) {
+                    transfer(in, out, release.size - start, (bytes, total) -> progress.report(start + bytes, release.size));
+                }
             } finally { connection.disconnect(); }
-            if (partial.length() != release.size || !digest(partial).equalsIgnoreCase(release.sha256))
-                throw new IOException("The downloaded APK failed its integrity check.");
-            if (!partial.renameTo(apk)) throw new IOException("Could not save the update APK.");
-            try { verifyPackage(apk, release.tag); }
-            catch (Exception error) { apk.delete(); throw error; }
-            saved().edit().putString("tag", release.tag).putString("digest", release.sha256)
-                .putLong("size", release.size).commit();
-            return apk;
-        } finally { partial.delete(); }
+        }
+        if (partial.length() != release.size) throw new IOException("Download interrupted. Retry to resume.");
+        if (!digest(partial).equalsIgnoreCase(release.sha256)) {
+            partial.delete();
+            throw new IOException("The downloaded APK failed its integrity check.");
+        }
+        try { verifyPackage(partial, release.tag); }
+        catch (Exception error) { partial.delete(); throw error; }
+        if (!partial.renameTo(apk)) throw new IOException("Could not save the update APK.");
+        saved().edit().putString("tag", release.tag).putString("digest", release.sha256)
+            .putLong("size", release.size).commit();
+        return apk;
+    }
+
+    synchronized void clearFiles() throws IOException {
+        File[] files=apkFile().getParentFile().listFiles();
+        if(files!=null)for(File file:files)if(file.isFile()&&!file.delete())throw new IOException("Could not clear an update file.");
+        saved().edit().clear().apply();
     }
 
     private void verifyPackage(File apk, String tag) throws IOException {
@@ -161,7 +186,7 @@ final class AppUpdates {
         return connection;
     }
 
-    private static HttpURLConnection downloadConnection(URI uri) throws IOException {
+    private static HttpURLConnection downloadConnection(URI uri,long offset,long size) throws IOException {
         for (int attempt = 0; attempt < 5; attempt++) {
             String host = uri.getHost();
             if (!"https".equals(uri.getScheme()) || uri.getUserInfo() != null || uri.getPort() != -1
@@ -169,8 +194,18 @@ final class AppUpdates {
                     || "objects.githubusercontent.com".equals(host)))
                 throw new IOException("GitHub sent an unexpected download address.");
             HttpURLConnection connection = open(uri, false);
+            connection.setRequestProperty("Accept-Encoding", "identity");
+            if (offset > 0) connection.setRequestProperty("Range", "bytes=" + offset + "-");
             int status = connection.getResponseCode();
             if (status == 200) return connection;
+            if (status == 206 && offset > 0) {
+                String expected="bytes "+offset+"-"+(size-1)+"/"+size;
+                if (expected.equals(connection.getHeaderField("Content-Range"))) return connection;
+            }
+            if (offset > 0 && (status == 416 || status == 206)) {
+                connection.disconnect();
+                return downloadConnection(uri,0,size);
+            }
             String location = connection.getHeaderField("Location");
             connection.disconnect();
             if (status < 300 || status >= 400 || location == null) break;
