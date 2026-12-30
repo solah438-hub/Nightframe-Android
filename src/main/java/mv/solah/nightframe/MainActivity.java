@@ -128,7 +128,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume(){
         super.onResume();
-        if(web!=null)js("window.watchUpdate && watchUpdate()");
+        if(web!=null)js("if(typeof Motion!=='undefined')Motion.systemMotion();window.watchUpdate && watchUpdate()");
     }
 
     @Override protected void onDestroy(){
@@ -195,6 +195,7 @@ public class MainActivity extends Activity {
             });
         }
         @JavascriptInterface public String updateState(){return UpdateService.state(updates);}
+        @JavascriptInterface public boolean motionEnabled(){return android.animation.ValueAnimator.areAnimatorsEnabled();}
 
         @JavascriptInterface public void call(int id,String op,String data) {
             if(op.equals("updateInstall")){

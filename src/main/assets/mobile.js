@@ -37,6 +37,7 @@ function openSheet(title,body,onClose){
   const sheet=$('#sheet');
   if(!sheet)return;
   const replacing=Boolean(sheet.innerHTML);
+  if(replacing)Motion.replaceSheet(sheet);
   if(!replacing)sheet.returnFocus=document.activeElement;
   sheet.closing=false;
   sheet.onClose=onClose;
@@ -76,6 +77,7 @@ document.addEventListener('keydown',e=>{
 
 function rememberPage(){
   const p=current();
+  if(Motion.page!==p)return;
   p.y=scrollY;
   p.shelves=[...main.querySelectorAll('.scroll')].map(el=>el.scrollLeft||0);
   if(p.page==='Search'&&$('#query')) Object.assign(p,searchFields());
@@ -349,9 +351,17 @@ function backupRestored(raw){
 }
 
 function showWhatsNew(){
-  if(appVersion!=='1.4.0'||read('seenVersion','')===appVersion)return;
+  const notes={
+    '1.4.0':['Start browsing as shelves load and search as you type.',
+      'Organize custom lists and track your next episode or franchise title.',
+      'Search Settings, inspect storage and choose what to restore.'],
+    '1.5.1':['Tap a poster to open its details. Back returns to the same shelf and scroll position.',
+      'Browse with smoother banner changes, menus and player controls.',
+      'Nightframe follows your device’s reduced motion setting.']
+  }[appVersion];
+  if(!notes||read('seenVersion','')===appVersion)return;
   const dismiss=()=>save('seenVersion',appVersion);
   openSheet('What’s new in '+appVersion,
-    '<ul class="release-list"><li>Start browsing as shelves load and search as you type.</li><li>Organize custom lists and track your next episode or franchise title.</li><li>Search Settings, inspect storage and choose what to restore.</li></ul>'+
+    '<ul class="release-list">'+notes.map(note=>'<li>'+esc(note)+'</li>').join('')+'</ul>'+
     btn('Done',closeSheet,'gold','03'),dismiss);
 }

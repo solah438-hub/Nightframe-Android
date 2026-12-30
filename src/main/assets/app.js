@@ -64,7 +64,11 @@ function go(page,args={},reset=false){
   const previous=current();
   const order=['Home','Films','Series','New & Popular','Jellyfin','My Nightframe'];
   const direction=order.indexOf(page)<order.indexOf(previous.page)?-1:1;
-  if(current().page==='Search')resetSearch();else rememberPage();
+  if(current().page==='Search')resetSearch();
+  else{
+    rememberPage();
+    if(page==='Details'&&!reset)Motion.park(previous);
+  }
   if(reset)stack=page==='Home'?[]:[{page:'Home'}];
   stack.push({page,...args});
   render(false,page==='Details'?'open':reset?'tab':'forward',reset?direction:1,args.anchor);
@@ -100,11 +104,23 @@ async function render(restore=false,mode='refresh',direction=1,anchor=null){
   cancelSearch();
   clearInterval(timer);closeSheet(false);handlers.clear();Motion.message($('#undo'),'');theme();
   let preview=false;
-  const present=html=>{
+  const present=(html,resume=false)=>{
     root.dataset.page=p.page;
-    Motion.screen(html,p,restore,mode,direction,anchor,()=>{if(p.hero)showHero(p)});
+    Motion.screen(html,p,restore,mode,direction,anchor,()=>{
+      if(p.hero)showHero(p,resume);
+    });
     shell(p);
   };
+  if(mode==='return'&&p.parked){
+    const parked=p.parked;
+    delete p.parked;
+    for(const [id,fn] of parked.handlers)handlers.set(id,fn);
+    present(parked.content,true);
+    if(p.page==='Guide')refreshGuide(p,version);
+    if(p.pending)fillShelves(p,version);
+    if(parked.changed())Motion.refreshCards(p);
+    return;
+  }
   if(mode==='open'&&Motion.enabled()){
     preview=true;
     present(detailHero(p.item)+loading('Details'));
@@ -223,7 +239,7 @@ async function serverRows(type='Movie',page=1,query='',sort='SortName'){
     '&sortBy='+sort+(sort==='DateCreated'?'&sortOrder=Descending':'')+'&searchTerm='+encodeURIComponent(query);
   return (await jf(path)).Items.map(jelly);
 }
-function showHero(p){
+function showHero(p,resume=false){
   const items=p.hero,el=$('#hero');
   if(!el||!items.length)return;
   function step(n){
@@ -236,12 +252,13 @@ function showHero(p){
       <span class="space"></span>${items.length>1?btn('‹',()=>step(-1),'clean')+(p.slide+1)+' / '+items.length+btn('›',()=>step(1),'clean'):''}</div></article>`,'hero',n||1);
   }
   el.refreshHero=()=>step(0);
-  step(0);
+  if(!resume)step(0);
   let start=null;
   function resetRotation(){
     clearInterval(timer);
     if(settings.rotate)timer=setInterval(()=>{if(items.length>1&&!document.hidden&&scrollY<200)step(1)},8500);
   }
+  if(resume){resetRotation();return}
   el.addEventListener('touchstart',event=>{
     start=event.touches.length===1?event.touches[0]:null;
   },{passive:true});
@@ -314,7 +331,7 @@ async function homeContent(p,html){
   if(!p.hero.length)p.hero=[welcome];
   p.pending=pending.filter(s=>!s.items);
   return html+'<div class="hero" id="hero"></div>'+shelves.map(s=>{
-    if(s.markup!==undefined)return s.markup;
+    if(s.markup!==undefined)return '<div id="shelf-'+s.id+'">'+s.markup+'</div>';
     if(s.items)return shelfContent(s);
     return `<div id="shelf-${s.id}" class="pending-shelf"><h2>${esc(s.title)}</h2><div class="skeleton skeleton-title"></div></div>`;
   }).join('')+(settings.personalMedia?'<section><h2>Personal media</h2>'+local()+(statusInfo.server?'':servers())+(statusInfo.tmdb?'':connect())+'</section>':'')+guidesMenu();
@@ -327,9 +344,9 @@ function shelfContent(s){
 
 function fillShelves(p,version){
   const pending=p.pending;
-  delete p.pending;
   for(const shelf of pending)shelf.promise.then(()=>{
     if(epoch!==version)return;
+    p.pending=p.pending.filter(item=>item!==shelf);
     const slot=$('#shelf-'+shelf.id);
     if(!slot)return;
     slot.className='';
@@ -580,6 +597,7 @@ async function checkUpdates(manual=false){
   }
 }
 call('status').then(async s=>{
+  Motion.systemMotion();
   statusInfo=s;appVersion=s.version||'';
   localStorage.removeItem('catalog');localStorage.removeItem('lastSearch');
   if(s.openUpdates)stack.push({page:'Settings'},{page:'Settings',group:'About & Updates'});

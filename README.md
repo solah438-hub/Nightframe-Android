@@ -17,6 +17,7 @@
 ### Discover and organize
 
 - **Home and catalog** bring together TMDB films, series, new releases and Jellyfin shelves. Open **Settings → Home screen → Edit shelves** to pin, reorder or hide rows.
+- **Browsing transitions** carry artwork into title details. Back restores your place in the shelf. Nightframe follows the device’s reduced motion setting.
 - **Search** across TMDB, Jellyfin and downloads as you type. Filter by format, year, genre, language, rating and watch status. Leaving Search clears the query and filters. Recent queries remain available as shortcuts.
 - **Marvel and DC guides** track watched titles and highlight the next unwatched entry. With TMDB connected, the guides check for new studio releases and keep the last successful results offline.
 - **Custom lists** let you group titles in My List. Press and hold a poster or open its details to add it to a named list.

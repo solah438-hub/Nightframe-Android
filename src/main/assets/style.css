@@ -133,7 +133,6 @@ nav button{flex-direction:row;font-size:14px;gap:9px}nav{height:57px}
 }
 
 @supports not (aspect-ratio:2/3){
-  body:before,.poster img,.hero>img,.hero:before{top:0;left:0;right:0;bottom:0}
   .poster:before{content:"";width:0;padding-top:150%}
   .row>*+*,.scroll>*+*,.tile>*+*{margin-left:9px}
   .actions>*{margin:0 7px 7px 0}
@@ -187,6 +186,8 @@ body.sheet-open{overflow:hidden}
 #toast{z-index:32}
 
 .motion-copy,.motion-copy *{pointer-events:none!important;user-select:none}
+.motion-disabled *,.motion-disabled *:before,.motion-disabled *:after{animation:none!important;transition:none!important}
+.motion-disabled button:active{transform:none}
 .motion-art{position:fixed;left:0;top:0;overflow:hidden;z-index:7;pointer-events:none;background:#142022;transform-origin:0 0}
 .motion-art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .motion-hero-copy{overflow:hidden}
@@ -205,6 +206,11 @@ button{transition:transform 105ms cubic-bezier(.22,.75,.19,1),color .2s,backgrou
   font:600 clamp(32px,9vw,58px)/1 Geist,Inter,sans-serif;animation:splash-wordmark .7s .12s ease-out both}
 .splash-copy img{width:45px;height:45px;border-radius:12px}
 #splash.splash-finished{opacity:0;visibility:hidden}
+/* WebView 83 ignores inset, including on the fixed launch screen. */
+@supports not (inset:0){
+  body:before,.poster img,.hero>img,.hero:before,.skeleton:after,.sheet-shade,
+  .motion-art img,#splash,#splash:before,#update-progress:after{top:0;left:0;right:0;bottom:0}
+}
 @keyframes projector-light{from{opacity:.3;transform:scale(1.05)}to{opacity:1;transform:scale(1)}}
 @keyframes splash-wordmark{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
 @media(prefers-reduced-motion:reduce){.sheet-panel,#splash:before,.splash-copy{animation:none}#splash{transition:none}}
