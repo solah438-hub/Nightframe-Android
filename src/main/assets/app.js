@@ -37,6 +37,15 @@ function btn(label,fn,style='',glyph=''){
 }
 const tile=(glyph,title,hint,fn)=>`<button class="tile" ${bind(fn)}>${icon(glyph)}<span class="space">${esc(title)}<small>${esc(hint)}</small></span>${icon('06')}</button>`;
 document.addEventListener('click',async event=>{
+  const control=event.target.closest('[data-nav]');
+  if(control){
+    // Older Android WebViews keep a focus ring after a tap. Keep keyboard focus.
+    if(event.detail>0)control.blur();
+    const page=control.dataset.nav;
+    if(page==='Back')backPage();
+    else if(page!==current().page)go(page,{},control.closest('nav')!==null||page==='Home');
+    return;
+  }
   const el=event.target.closest('[data-action]');
   if(!el||el.disabled)return;
   const fn=handlers.get(+el.dataset.action);if(!fn)return;
@@ -93,23 +102,41 @@ function loading(page){
     '<div class="skeleton"></div>'.repeat(detail?3:6)+'</div></div></div>';
 }
 function shell(p){
-  Motion.navigation($('header'),(stack.length>1?`<button aria-label="Back" ${bind(backPage)}>${icon('01')}</button>`:'')+
-    `<button class="brand" ${bind(()=>go('Home',{},true))}><img src="Nightframe.png" alt="">Nightframe</button><span class="space"></span>`+
-    [['Search','1f'],['Settings','20']].map(([name,i])=>`<button aria-label="${name}" class="${p.page===name?'accent':''}" ${bind(()=>p.page!==name&&go(name))}>${icon(i)}</button>`).join(''));
-  Motion.navigation($('nav'),nav.filter(([name])=>name!=='Jellyfin'||statusInfo.server)
-    .map(([name,i])=>btn(name==='My Nightframe'?'My List':name,()=>go(name,{},true),p.page===name?'current':'',i)).join(''));
+  const header=$('header'),bar=$('nav');
+  if(!header.firstElementChild){
+    header.innerHTML=`<button aria-label="Back" data-nav="Back">${icon('01')}</button>
+      <button class="brand" data-nav="Home"><img src="Nightframe.png" alt="">Nightframe</button><span class="space"></span>`+
+      [['Search','1f'],['Settings','20']].map(([name,i])=>`<button aria-label="${name}" data-nav="${name}">${icon(i)}</button>`).join('');
+  }
+  const connected=Boolean(statusInfo.server);
+  if(!bar.firstElementChild||bar.dataset.connected!==String(connected)){
+    bar.dataset.connected=String(connected);
+    bar.innerHTML=nav.filter(([name])=>name!=='Jellyfin'||connected)
+      .map(([name,i])=>`<button data-nav="${name}">${icon(i)}${name==='My Nightframe'?'My List':name}</button>`).join('');
+  }
+  for(const button of header.querySelectorAll('button')){
+    const name=button.dataset.nav;
+    if(name==='Back')button.disabled=stack.length<2;
+    else button.classList.toggle('accent',name!=='Home'&&name===p.page);
+  }
+  for(const button of bar.querySelectorAll('button')){
+    const name=button.dataset.nav;
+    button.classList.toggle('current',name===p.page);
+    if(name===p.page)button.setAttribute('aria-current','page');
+    else button.removeAttribute('aria-current');
+  }
 }
 async function render(restore=false,mode='refresh',direction=1,anchor=null){
   const p=current(),version=++epoch;
   cancelSearch();
   clearInterval(timer);closeSheet(false);handlers.clear();Motion.message($('#undo'),'');theme();
+  shell(p);
   let preview=false;
   const present=(html,resume=false)=>{
     root.dataset.page=p.page;
     Motion.screen(html,p,restore,mode,direction,anchor,()=>{
       if(p.hero)showHero(p,resume);
     });
-    shell(p);
   };
   if(mode==='return'&&p.parked){
     const parked=p.parked;

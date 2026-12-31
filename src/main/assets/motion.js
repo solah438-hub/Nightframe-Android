@@ -148,35 +148,67 @@ const Motion=(()=>{
     const matches=[...main.querySelectorAll('[data-art]')].filter(n=>n.dataset.art===anchor.id);
     return matches[anchor.index]||matches[0];
   }
+  const flights=new WeakMap();
   function sample(node){
     const rect=position(node);
     if(!visible(rect))return null;
-    const img=node.querySelector('img');
+    const images=[...node.querySelectorAll('img')].filter(img=>img.naturalWidth);
+    const img=images.reverse().find(img=>+getComputedStyle(img).opacity>=.5)||images[0];
     return {rect,src:img?.currentSrc||img?.src,radius:getComputedStyle(node).borderRadius};
   }
+
+  // Keep the last painted image underneath until the new one is ready.
+  function replaceArtwork(surface,incoming){
+    if(!incoming)return;
+    const old=[...surface.querySelectorAll('img')];
+    if(old[old.length-1]?.src===incoming.src)return;
+    for(const img of old){
+      if(img.dataset.pending){stop(img);img.remove()}
+    }
+    if(old.some(img=>img.isConnected&&img.src===incoming.src))return;
+    incoming.loading='eager';
+    incoming.dataset.pending='1';
+    incoming.dataset.revealed='1';
+    incoming.style.opacity='0';
+    const reveal=()=>{
+      if(!incoming.isConnected||!incoming.dataset.pending||!incoming.naturalWidth)return;
+      delete incoming.dataset.pending;
+      run(incoming,[{opacity:0},{opacity:1}],duration.change,()=>{
+        incoming.style.opacity='';
+        for(const img of old){stop(img);img.remove()}
+      });
+    };
+    incoming.addEventListener('load',reveal,{once:true});
+    const last=surface.querySelector('img:last-of-type');
+    surface.insertBefore(incoming,last?last.nextSibling:surface.firstChild);
+    if(incoming.complete)reveal();
+  }
+
   function fly(from,target){
     const to=sample(target);
-    if(!from?.src||!to)return false;
+    const incoming=target?.querySelector('img');
+    if(!from?.src||!to||!incoming)return false;
     const frame=document.createElement('div');
     frame.className='motion-art';
     frame.setAttribute('aria-hidden','true');
-    const picture=document.createElement('img');
-    picture.src=from.src;
+    const marker=document.createComment('artwork');
+    incoming.replaceWith(marker);
+    const picture=incoming.src===from.src?incoming:document.createElement('img');
+    if(picture!==incoming)picture.src=from.src;
+    picture.loading='eager';
+    picture.alt=incoming.alt;
+    picture.dataset.revealed='1';
     frame.append(picture);
-    if(to.src&&from.src!==to.src){
-      const incoming=document.createElement('img');
-      incoming.src=to.src;
-      frame.append(incoming);
-      run(incoming,[{opacity:0},{opacity:0,offset:.2},{opacity:1}],duration.artwork);
-    }
     document.body.append(frame);
     layers.add(frame);
+    flights.set(target,frame);
+    if(picture!==incoming)replaceArtwork(frame,incoming);
     const bounds=sample=>({transform:move(sample.rect.left,sample.rect.top),
       width:sample.rect.width+'px',height:sample.rect.height+'px',borderRadius:sample.radius});
-    const img=target.querySelector('img');
-    if(img)img.style.visibility='hidden';
     run(frame,[bounds(from),bounds(to)],duration.artwork,()=>{
-      if(img)img.style.visibility='';
+      // Hand off both layers together if the backdrop is still loading.
+      marker.replaceWith(...frame.children);
+      flights.delete(target);
       remove(frame);
     });
     return true;
@@ -245,15 +277,23 @@ const Motion=(()=>{
     if(!el)return;
     if(!enabled()){el.innerHTML=html;return}
     const rect=position(el);
-    const before=el.firstElementChild&&visible(rect)?layer(el,rect,kind==='hero'?2:3):null;
-    if(before&&kind==='hero')before.classList.add('motion-hero-copy');
-    el.innerHTML=html;
+    const hero=kind==='hero';
+    const before=el.firstElementChild&&visible(rect)?layer(el,rect,hero?2:3):null;
+    if(hero){
+      const next=document.createElement('div');
+      next.innerHTML=html;
+      replaceArtwork(el,next.querySelector('img'));
+      el.querySelector('article')?.remove();
+      el.append(...next.querySelectorAll('article'));
+      before?.querySelectorAll('img').forEach(img=>img.remove());
+      before?.classList.add('motion-hero-copy');
+    }else el.innerHTML=html;
     const ms=kind==='hero'?duration.artwork:duration.change;
     const dx=kind==='hero'?direction*20:0;
     if(before)temporary(before,[{opacity:1,transform:move(0,0)},{opacity:0,transform:move(-dx,-4)}],ms);
     for(const child of el.children){
-      const isImage=child.tagName==='IMG';
-      const start={opacity:0,transform:move(isImage?0:dx,isImage?0:7,isImage?1.035:1)};
+      if(child.tagName==='IMG')continue;
+      const start={opacity:0,transform:move(dx,7)};
       run(child,[start,{opacity:1,transform:move(0,0)}],ms);
     }
   }
@@ -302,28 +342,6 @@ const Motion=(()=>{
     run(img,[{opacity:.15},{opacity:1}],duration.change);
   }
   document.addEventListener('load',e=>{if(e.target.tagName==='IMG')readyImage(e.target)},true);
-  function navigation(el,html){
-    if(!enabled()||!el.firstElementChild){el.innerHTML=html;return}
-    const before=[...el.children].map(node=>({node,rect:position(node),name:node.getAttribute('aria-label')||node.textContent}));
-    const active=el.querySelector('.current');
-    const marker=position(active?.querySelector('i'));
-    el.innerHTML=html;
-    for(const node of el.children){
-      const name=node.getAttribute('aria-label')||node.textContent;
-      const item=before.find(entry=>entry.name===name);
-      if(!item){run(node,[{opacity:0,transform:move(-9,0,.94)},{opacity:1,transform:move(0,0)}],duration.change);continue}
-      const rect=position(node);
-      const dx=item.rect.left-rect.left;
-      if(Math.abs(dx)>1)run(node,[{transform:move(dx,0)},{transform:move(0,0)}],duration.change);
-    }
-    const next=el.querySelector('.current i');
-    if(marker&&next){
-      const rect=position(next);
-      const dx=marker.left-rect.left;
-      if(Math.abs(dx)>1)run(next,[{transform:move(dx,0,.9)},{transform:move(0,0)}],duration.screen);
-    }
-  }
-
   function hydrate(html){
     const content=main.firstElementChild;
     if(!enabled()||!content?.querySelector('.hero')){main.innerHTML='<div class="page-content">'+html+'</div>';return}
@@ -332,22 +350,7 @@ const Motion=(()=>{
     const hero=content.querySelector('.hero');
     const replacement=next.querySelector('.hero');
     if(!replacement){swap(content,html);return}
-    const currentImage=hero.querySelector('img');
-    const newImage=replacement.querySelector('img');
-    if(newImage&&currentImage?.src!==newImage.src){
-      // Keep the preview visible while the full backdrop loads.
-      newImage.loading='eager';
-      newImage.style.opacity='0';
-      newImage.addEventListener('load',()=>{
-        if(!newImage.isConnected)return;
-        newImage.dataset.revealed='1';
-        run(newImage,[{opacity:0},{opacity:1}],duration.change,()=>{
-          newImage.style.opacity='';
-          currentImage?.remove();
-        });
-      },{once:true});
-      hero.insertBefore(newImage,currentImage?.nextSibling||hero.firstChild);
-    }
+    replaceArtwork(flights.get(hero)||hero,replacement.querySelector('img'));
     const article=hero.querySelector('article');
     const title=replacement.querySelector('article');
     if(article&&title&&article.textContent!==title.textContent)swap(article,title.innerHTML);
@@ -360,6 +363,6 @@ const Motion=(()=>{
     }
   }
 
-  return {enabled,origin,rememberTrigger,screen,swap,replaceSheet,sheetIn,sheetOut,message,run,stop,settle,move,duration,navigation,hydrate,park,refreshCards,systemMotion,
+  return {enabled,origin,rememberTrigger,screen,swap,replaceSheet,sheetIn,sheetOut,message,run,stop,settle,move,duration,hydrate,park,refreshCards,systemMotion,
     get page(){return scene}};
 })();

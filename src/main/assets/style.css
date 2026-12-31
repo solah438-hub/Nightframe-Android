@@ -2,6 +2,8 @@
 @font-face{font-family:Geist;src:url(Fonts/Geist.ttf)}
 @font-face{font-family:Lucide;src:url(Icons/NightframeLucide.ttf)}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+/* A sliding page must never widen the mobile viewport around fixed controls. */
+html,body{overflow-x:hidden}
 :root{color-scheme:dark;--gold:#e8bc78;--ink:#142022;--bg:#030304;--panel:#090909;--wall:url(CharcoalPlaster.png);--pad:clamp(14px,4vw,40px)}
 :root[data-theme="1"]{--gold:#afc7ff;--ink:#14213b;--bg:#030305;--panel:#090a0d}
 :root[data-theme="2"]{--gold:#e7ad97;--ink:#321d23;--bg:#050304;--panel:#0c080a}
@@ -17,16 +19,20 @@ i{font:19px Lucide;flex:none}
 .gold{background:var(--gold);color:var(--ink);border-color:transparent;font-weight:670}
 .active{border-color:var(--gold);color:var(--gold);background:#ffffff09}
 .clean,header button,nav button,.link,.card,.episode{padding:0;background:none;border:0}
-header,nav{position:fixed;left:0;right:0;z-index:4;display:flex;align-items:center;background:var(--panel)}
+header,nav{position:fixed;left:0;right:0;z-index:8;isolation:isolate;display:flex;align-items:center;background:var(--panel)}
 header{height:57px;padding:0 var(--pad);top:0;border-bottom:1px solid #ffffff17;gap:6px}
 header img{width:28px;border-radius:8px}
 header button{width:42px}
+header [data-nav="Back"]{overflow:hidden;transition:width .2s,margin .2s,opacity .16s,visibility .2s}
+header [data-nav="Back"]:disabled{width:0;margin-right:-6px;opacity:0;visibility:hidden}
 header .brand{font:650 18px Geist;letter-spacing:-.45px;width:auto}
 header button:last-child{margin-right:-9px}
 .space{flex:1}
 nav{bottom:0;height:65px;border-top:1px solid #ffffff1a;justify-content:space-evenly}
-nav button{flex:1;flex-direction:column;gap:5px;font-size:11px;color:#aaaeb2}
-nav i{font-size:21px}
+nav button{flex:1;flex-direction:column;gap:5px;font-size:11px;color:#aaaeb2;overflow:hidden}
+nav i{font-size:21px;position:relative;transition:transform .16s}
+nav button:active{transform:none}
+@media(prefers-reduced-motion:no-preference){:root:not(.motion-disabled) nav button:active i{transform:scale(.91)}}
 nav .current,.accent,.link,.meta{color:var(--gold)}
 main{max-width:1260px;margin:auto;padding:71px var(--pad) 96px}
 h1,h2,h3,p{margin:0}
@@ -117,7 +123,10 @@ section{margin-top:25px}
 .connection.connected{background:#152921;color:#a6e7c4;border-color:#3d6250}
 .release-notes{white-space:pre-wrap;max-height:12rem;overflow:auto}
 @media(max-width:560px) and (orientation:portrait){
-  nav .current i{background:#ffffff12;border-radius:16px;padding:4px 12px}
+  nav i{padding:4px 12px}
+  nav i:before{content:"";position:absolute;inset:0;border-radius:16px;background:#ffffff12;
+    opacity:0;transform:scale(.78);transition:opacity .16s,transform .23s cubic-bezier(.22,.75,.19,1)}
+  nav .current i:before{opacity:1;transform:scale(1)}
   nav button{min-height:54px;gap:3px}
   .hero{min-height:clamp(285px,43vh,400px)}
   .panel{padding:16px;margin:12px 0 17px}
@@ -190,7 +199,8 @@ body.sheet-open{overflow:hidden}
 .motion-disabled button:active{transform:none}
 .motion-art{position:fixed;left:0;top:0;overflow:hidden;z-index:7;pointer-events:none;background:#142022;transform-origin:0 0}
 .motion-art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.motion-hero-copy{overflow:hidden}
+.motion-hero-copy{overflow:hidden;background:transparent;box-shadow:none}
+.motion-hero-copy:before{display:none}
 .hero>img{transform-origin:center}
 button{transition:transform 105ms cubic-bezier(.22,.75,.19,1),color .2s,background-color .2s,border-color .2s,filter .12s}
 .setting-switch,.setting-switch:before{transition:background-color .2s,transform .23s cubic-bezier(.22,.75,.19,1)}
@@ -209,7 +219,7 @@ button{transition:transform 105ms cubic-bezier(.22,.75,.19,1),color .2s,backgrou
 /* WebView 83 ignores inset, including on the fixed launch screen. */
 @supports not (inset:0){
   body:before,.poster img,.hero>img,.hero:before,.skeleton:after,.sheet-shade,
-  .motion-art img,#splash,#splash:before,#update-progress:after{top:0;left:0;right:0;bottom:0}
+  nav i:before,.motion-art img,#splash,#splash:before,#update-progress:after{top:0;left:0;right:0;bottom:0}
 }
 @keyframes projector-light{from{opacity:.3;transform:scale(1.05)}to{opacity:1;transform:scale(1)}}
 @keyframes splash-wordmark{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}

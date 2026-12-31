@@ -357,7 +357,9 @@ function showWhatsNew(){
       'Search Settings, inspect storage and choose what to restore.'],
     '1.5.1':['Tap a poster to open its details. Back returns to the same shelf and scroll position.',
       'Browse with smoother banner changes, menus and player controls.',
-      'Nightframe follows your device’s reduced motion setting.']
+      'Nightframe follows your device’s reduced motion setting.'],
+    '1.5.2':['The navigation bar stays in place while pages and title details move.',
+      'Posters fade into full-width artwork when the new image is ready.']
   }[appVersion];
   if(!notes||read('seenVersion','')===appVersion)return;
   const dismiss=()=>save('seenVersion',appVersion);
